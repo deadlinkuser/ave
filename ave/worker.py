@@ -153,7 +153,7 @@ class BatchWorker:
         for cand in self.scanner.list_candidates():
             parts = cand.relative_to(self.watch_dir).parts
             if len(parts) > 1:
-                top = parts
+                top = next(iter(parts))
                 out_sub = self.output_dir / top
                 if out_sub.is_dir() and any(f.is_file() and not f.name.startswith(".") for f in out_sub.rglob("*")):
                     return top
@@ -219,7 +219,7 @@ class BatchWorker:
                     remaining_in_active = [
                         p for p in self.scanner.list_candidates()
                         if len(p.relative_to(self.watch_dir).parts) > 1
-                        and p.relative_to(self.watch_dir).parts == self.active_top_folder
+                        and next(iter(p.relative_to(self.watch_dir).parts)) == self.active_top_folder
                     ]
                     if not remaining_in_active:
                         self.active_top_folder = None
@@ -251,7 +251,7 @@ class BatchWorker:
 
                 rel_parts = next_file.relative_to(self.watch_dir).parts
                 if len(rel_parts) > 1:
-                    self.active_top_folder = rel_parts
+                    self.active_top_folder = next(iter(rel_parts))
 
                 cfg = self.config_mgr.load()
                 preset: Preset = self.preset_mgr.get_preset(self.runner.status.active_preset_id)
