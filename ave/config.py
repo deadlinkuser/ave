@@ -20,6 +20,8 @@ class AppConfig:
     thermal_cooldown_sec: int = 0          # 0–30 second pause between files
     write_batch_summaries: bool = True     # Opt-out default per v1.0 spec
     theme: str = "dark"                    # "dark" or "light"
+    sidecar_mode: str = "leave"            # "leave", "keep_media_dump_clutter", or "dump_all"
+    auto_retry_failed: bool = False        # Auto-retry transient failures once on queue complete
 
 
 class ConfigManager:

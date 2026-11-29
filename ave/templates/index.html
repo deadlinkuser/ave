@@ -8,13 +8,16 @@
     let _lastLiveHtml = "";
     setInterval(async () => {
       try {
+        const panel = document.getElementById("live-panel");
+        const st = panel?.dataset?.state || "";
+        if (st === "idle" || st === "stopped") return;
+
         const res = await fetch("/partials/live");
         if (!res.ok) return;
         const html = await res.text();
         if (html === _lastLiveHtml) return;
         _lastLiveHtml = html;
 
-        const panel = document.getElementById("live-panel");
         if (!panel) return;
 
         // Save scroll positions of Pending Queue and Quarantined boxes before updating
@@ -70,9 +73,16 @@
     .lang-box { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 0.5rem; max-height: 130px; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)); gap: 0.35rem; font-size: 0.82rem; }
     .lang-box label { display: flex; align-items: center; gap: 0.35rem; cursor: pointer; }
     .lang-box input[type="checkbox"] { width: auto; }
+    .scroll-wrap { display: flex; gap: 0.35rem; align-items: stretch; }
+    .scroll-btns { display: flex; flex-direction: column; justify-content: space-between; gap: 0.35rem; }
+    .scroll-btns button { padding: 0.35rem 0.5rem; flex: 1; }
+    body.sb-wide .scroll-box { scrollbar-width: auto; }
+    body.sb-wide .scroll-box::-webkit-scrollbar { width: 16px; }
+    body.sb-wide .scroll-box::-webkit-scrollbar-thumb { background: #475569; border-radius: 6px; border: 2px solid var(--bg); }
+    body.sb-thin .scroll-box { scrollbar-width: thin; }
   </style>
 </head>
-<body id="app-body">
+<body id="app-body" class="sb-wide">
   <div class="container">
     <header>
       <div>
@@ -83,10 +93,12 @@
         <input type="hidden" name="enable_ram_scratch" value="{{ 'true' if cfg.enable_ram_scratch else '' }}">
         <input type="hidden" name="thermal_cooldown_sec" value="{{ cfg.thermal_cooldown_sec }}">
         <input type="hidden" name="write_batch_summaries" value="{{ 'true' if cfg.write_batch_summaries else '' }}">
+        <input type="hidden" name="sidecar_mode" value="{{ cfg.sidecar_mode }}">
+        <input type="hidden" name="auto_retry_failed" value="{{ 'true' if cfg.auto_retry_failed else '' }}">
         <input type="hidden" name="theme" value="{{ 'light' if cfg.theme == 'dark' else 'dark' }}">
         <button type="submit">{{ 'Light Mode' if cfg.theme == 'dark' else 'Dark Mode' }}</button>
       </form>
-      <div style="display:flex; gap:0.5rem; align-items:center;"><a id="open-avf-btn" href="http://127.0.0.1:8489" target="_blank" style="background:#334155; color:#e2e8f0; padding:0.45rem 0.85rem; border-radius:6px; text-decoration:none; font-size:0.85rem; font-weight:600;">Open AVF &#8599;</a></div>
+      <div style="display:flex; gap:0.5rem; align-items:center;"><button type="button" id="sb-toggle" onclick="toggleScrollbar()">Scrollbar: Wide</button><button type="button" onclick="checkUpdates()">Check for Updates</button><a id="open-avf-btn" href="http://127.0.0.1:8489" target="avf_window" style="background:#334155; color:#e2e8f0; padding:0.45rem 0.85rem; border-radius:6px; text-decoration:none; font-size:0.85rem; font-weight:600;">Open AVF &#8599;</a></div>
     </header>
 
     {% include "partials/live.html" %}
@@ -237,6 +249,14 @@
         <label title="Uses /dev/shm only when free_shm > (source * 1.5) + 2 GB"><input type="checkbox" name="enable_ram_scratch" value="true" {{ 'checked' if cfg.enable_ram_scratch else '' }} style="width:auto;"> Smart RAM Scratch (/dev/shm)</label>
         <label title="Pause 0–30s between files for laptops/mini-PCs">Thermal Cooldown (sec): <input type="number" name="thermal_cooldown_sec" value="{{ cfg.thermal_cooldown_sec }}" min="0" max="30" style="width:70px;"></label>
         <label><input type="checkbox" name="write_batch_summaries" value="true" {{ 'checked' if cfg.write_batch_summaries else '' }} style="width:auto;"> Write Batch Summary Reports</label>
+        <label title="How AVE handles leftover images, .txt, audio, and .nfo files once all videos in a watch folder complete">Leftover Non-Video Files:
+          <select name="sidecar_mode" style="width:auto;">
+            <option value="leave" {{ 'selected' if cfg.sidecar_mode == 'leave' else '' }}>Leave in watch/ (Default)</option>
+            <option value="keep_media_dump_clutter" {{ 'selected' if cfg.sidecar_mode == 'keep_media_dump_clutter' else '' }}>Move Images/TXT/Audio to output/ &amp; Dump .nfo</option>
+            <option value="dump_all" {{ 'selected' if cfg.sidecar_mode == 'dump_all' else '' }}>Dump All Clutter &amp; Remove Folder</option>
+          </select>
+        </label>
+        <label title="Automatically retries transient failures once when main queue empties (skips hard-dead files)"><input type="checkbox" name="auto_retry_failed" value="true" {{ 'checked' if cfg.auto_retry_failed else '' }} style="width:auto;"> Auto-Retry Transient Fails Once</label>
         <button type="submit">Save Settings</button>
       </form>
     </div>
@@ -257,6 +277,11 @@
       <button type="button" onclick="document.getElementById('stop-modal').close()">Cancel</button>
     </div>
   </dialog>
-  <script>const avfBtn = document.getElementById("open-avf-btn"); if (avfBtn) avfBtn.href = `${window.location.protocol}//${window.location.hostname}:8489`;</script>
+  <script>const avfBtn = document.getElementById("open-avf-btn"); if (avfBtn) avfBtn.href = `${window.location.protocol}//${window.location.hostname}:8489`;
+    function stepScroll(id, d) { const el = document.getElementById(id); if (el) el.scrollBy({ top: d, behavior: "smooth" }); }
+    function applySb(m) { document.body.className = m === "thin" ? "sb-thin" : "sb-wide"; const b = document.getElementById("sb-toggle"); if (b) b.textContent = m === "thin" ? "Scrollbar: Thin" : "Scrollbar: Wide"; }
+    function toggleScrollbar() { const n = localStorage.getItem("ave_sb") === "thin" ? "wide" : "thin"; localStorage.setItem("ave_sb", n); applySb(n); }
+    applySb(localStorage.getItem("ave_sb") || "wide");
+    async function checkUpdates() { try { const r = await fetch("/api/check-updates"); const d = await r.json(); alert(d.message || "Done"); } catch (e) { alert("Update check failed"); } }</script>
 </body>
 </html>

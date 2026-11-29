@@ -259,23 +259,23 @@ class EncodeRunner:
         self.status.file_eta_sec = 0
         self._save_status()
 
-        def _run_direct_copy(self, plan: EncodePlan) -> bool:
-            # [NOTE] Performs atomic file copy into .part path followed by standard QA validation.
-            try:
-                shutil.copy2(str(plan.media.source_path), str(plan.temp_part_path))
-            except OSError as exc:
-                self._cleanup_part_file(plan.temp_part_path)
-                self.finalize_job(plan, passed=False, error_reason=f"Passthrough copy failed: {exc}")
-                return False
+    def _run_direct_copy(self, plan: EncodePlan) -> bool:
+        # [NOTE] Performs atomic file copy into .part path followed by standard QA validation.
+        try:
+            shutil.copy2(str(plan.media.source_path), str(plan.temp_part_path))
+        except OSError as exc:
+            self._cleanup_part_file(plan.temp_part_path)
+            self.finalize_job(plan, passed=False, error_reason=f"Passthrough copy failed: {exc}")
+            return False
 
-            passed, qa_message = self.validate_output(plan)
-            if not passed:
-                self._cleanup_part_file(plan.temp_part_path)
-                self.finalize_job(plan, passed=False, error_reason=qa_message)
-                return False
+        passed, qa_message = self.validate_output(plan)
+        if not passed:
+            self._cleanup_part_file(plan.temp_part_path)
+            self.finalize_job(plan, passed=False, error_reason=qa_message)
+            return False
 
-            self.finalize_job(plan, passed=True)
-            return True
+        self.finalize_job(plan, passed=True)
+        return True
 
     def _apply_progress_metric(self, key: str, val: str, total_duration_sec: float) -> None:
         # [NOTE] Updates progress %, fps, speed multiplier, and ETA from ffmpeg -progress key=value lines.

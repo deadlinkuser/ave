@@ -13,7 +13,7 @@ from .config import ConfigManager
 from .models import EngineState, Preset
 from .presets import PresetManager
 from .runner import EncodeRunner
-from .scanner import QueueScanner
+from .scanner import IGNORED_DIRS, VIDEO_EXTENSIONS, QueueScanner
 
 
 class BatchWorker:
@@ -55,13 +55,67 @@ class BatchWorker:
         cfg = self.config_mgr.load()
         chosen_id = preset_id or cfg.default_preset_id
         self._batch_saved_bytes.clear()
-        self.active_top_folder = None
+        self.active_top_folder = self.find_partial_resume_folder()
         self.runner.start_new_batch(active_preset_id=chosen_id)
         self._wake_event.set()
 
     def request_stop(self, hard: bool = False) -> None:
         # [NOTE] Delegates Stop After Current File (hard=False) or Hard Stop (hard=True) to EncodeRunner.
         self.runner.request_stop(hard=hard)
+
+    KEEP_SIDECAR_EXTS = {
+        ".jpg", ".jpeg", ".png", ".webp",
+        ".txt",
+        ".mp3", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".wav",
+    }
+
+    def list_leftover_nonvideo_folders(self) -> list[str]:
+        leftovers: list[str] = []
+        if not self.watch_dir.is_dir():
+            return leftovers
+        for entry in sorted(self.watch_dir.iterdir(), key=lambda p: p.name.lower()):
+            if not entry.is_dir() or entry.name.startswith(".") or entry.name in IGNORED_DIRS:
+                continue
+            has_video = False
+            has_other = False
+            for f in entry.rglob("*"):
+                if not f.is_file() or f.name.startswith("."):
+                    continue
+                if f.suffix.lower() in VIDEO_EXTENSIONS or any(f.name.lower().endswith(s) for s in (".part", ".tmp")):
+                    has_video = True
+                    break
+                has_other = True
+            if not has_video and has_other:
+                leftovers.append(entry.name)
+        return leftovers
+
+    def process_leftover_sidecars(self, mode: str | None = None) -> tuple[int, int]:
+        active_mode = mode or self.config_mgr.load().sidecar_mode
+        if active_mode == "leave":
+            return 0, 0
+
+        moved_files = 0
+        removed_folders = 0
+        for rel_folder in self.list_leftover_nonvideo_folders():
+            src_root = self.watch_dir / rel_folder
+            if not src_root.is_dir():
+                continue
+            for f in list(src_root.rglob("*")):
+                if not f.is_file():
+                    continue
+                if active_mode == "keep_media_dump_clutter" and f.suffix.lower() in self.KEEP_SIDECAR_EXTS:
+                    rel_file = f.relative_to(self.watch_dir)
+                    dest = self.runner._unique_destination(self.output_dir / rel_file)
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.move(str(f), str(dest))
+                    moved_files += 1
+                else:
+                    f.unlink(missing_ok=True)
+            shutil.rmtree(src_root, ignore_errors=True)
+            removed_folders += 1
+
+        self.scanner.cleanup_empty_folders()
+        return moved_files, removed_folders
 
     def clear_originals(self) -> tuple[int, int]:
         # [NOTE] Deletes archived source files in /watch/_originals; returns (files_deleted, bytes_reclaimed).
@@ -92,6 +146,66 @@ class BatchWorker:
             return 0
         return sum(f.stat().st_size for f in originals_dir.rglob("*") if f.is_file())
 
+    def find_partial_resume_folder(self) -> str | None:
+        # [NOTE] On start, detects any watch/ folder already partially completed in output/ so AVE finishes it first.
+        if not self.watch_dir.is_dir() or not self.output_dir.is_dir():
+            return None
+        for cand in self.scanner.list_candidates():
+            parts = cand.relative_to(self.watch_dir).parts
+            if len(parts) > 1:
+                top = parts
+                out_sub = self.output_dir / top
+                if out_sub.is_dir() and any(f.is_file() and not f.name.startswith(".") for f in out_sub.rglob("*")):
+                    return top
+        return None
+
+    def list_failed_items(self) -> list[dict[str, object]]:
+        failed_dir = self.watch_dir / "_failed"
+        items: list[dict[str, object]] = []
+        if not failed_dir.is_dir():
+            return items
+        for err_file in sorted(failed_dir.rglob("*.error.txt")):
+            content = err_file.read_text(encoding="utf-8", errors="replace")
+            video_path = err_file.with_name(err_file.name[:-len(".error.txt")])
+            retry_count = 0
+            for line in content.splitlines():
+                if line.startswith("Retry Count:"):
+                    try:
+                        retry_count = int(line.split(":", 1)[1].strip())
+                    except ValueError:
+                        pass
+            is_hard_dead = ("AVE Pre-Encode Probe Failure" in content) or (retry_count >= 2) or (not video_path.is_file())
+            items.append({
+                "name": video_path.relative_to(failed_dir).as_posix(),
+                "details": content,
+                "hard_dead": is_hard_dead,
+                "retry_count": retry_count,
+                "err_file": err_file,
+                "video_path": video_path,
+            })
+        return items
+
+    def retry_eligible_failed(self, max_prior_retries: int = 1) -> tuple[int, int]:
+        # [NOTE] Moves transient failed videos back to watch/<exact subfolder> while excluding Hard Dead files.
+        requeued = 0
+        skipped_dead = 0
+        failed_dir = self.watch_dir / "_failed"
+        for item in self.list_failed_items():
+            if item["hard_dead"] or int(item["retry_count"]) > max_prior_retries:
+                skipped_dead += 1
+                continue
+            vid: Path = item["video_path"]  # type: ignore[assignment]
+            err: Path = item["err_file"]    # type: ignore[assignment]
+            rel = vid.relative_to(failed_dir)
+            dest = self.watch_dir / rel
+            if dest.exists():
+                dest = self.runner._unique_destination(dest)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(vid), str(dest))
+            err.unlink(missing_ok=True)
+            requeued += 1
+        return requeued, skipped_dead
+
     def _loop(self) -> None:
         # [NOTE] Main worker loop: waits in IDLE until triggered, then drains active folders and queue.
         while not self._shutdown_event.is_set():
@@ -99,6 +213,8 @@ class BatchWorker:
             self._wake_event.clear()
 
             while self.runner.status.state == EngineState.RUNNING and not self._shutdown_event.is_set():
+                if not self.active_top_folder:
+                    self.active_top_folder = self.find_partial_resume_folder()
                 if self.active_top_folder:
                     remaining_in_active = [
                         p for p in self.scanner.list_candidates()
@@ -116,6 +232,13 @@ class BatchWorker:
                     priority_top_folder=self.active_top_folder,
                 )
                 if next_file is None:
+                    cfg = self.config_mgr.load()
+                    if cfg.auto_retry_failed:
+                        requeued, _ = self.retry_eligible_failed(max_prior_retries=0)
+                        if requeued > 0:
+                            self.runner.status.banner_message = f"Auto-retrying {requeued} transient failure(s) once before finishing batch."
+                            self.runner._save_status()
+                            continue
                     self.active_top_folder = None
                     self.runner._stop_requested = False
                     self.runner._hard_stop_requested = False
@@ -148,6 +271,7 @@ class BatchWorker:
                     self._batch_saved_bytes.setdefault(folder_key, []).append(
                         (plan.output_path.name, media.size_bytes, out_size)
                     )
+                    self.process_leftover_sidecars()
 
                 if self.runner.status.state in {EngineState.PAUSING, EngineState.STOPPED}:
                     self.runner._stop_requested = False

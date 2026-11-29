@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import base64
+import json
 import os
 import secrets
 import shutil
 import socket
 import urllib.parse
+import urllib.request
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from .models import Preset
@@ -21,6 +23,7 @@ BASE_DIR = Path(os.environ.get("AVE_DATA_DIR", Path.home() / "containers" / "ave
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 WEB_PASSWORD = os.environ.get("AVE_WEB_PASSWORD", "").strip()
 WEB_USER = os.environ.get("AVE_WEB_USER", "ave").strip() or "ave"
+BUILD_INFO_FILE = Path("/app/BUILD_INFO")
 
 LANGUAGE_CHOICES = [
     ("all", "All Existing Tracks"),
@@ -90,13 +93,35 @@ def get_system_telemetry() -> dict[str, str]:
     except Exception:
         pass
 
+    temp_str = "N/A"
+    for tz in sorted(Path("/sys/class/thermal").glob("thermal_zone*/temp")) if Path("/sys/class/thermal").exists() else []:
+        try:
+            mc = int(tz.read_text().strip())
+            if 10000 < mc < 130000:
+                temp_str = f"{mc / 1000.0:.0f}°C"
+                break
+        except Exception:
+            pass
+    boost_str = "N/A"
+    try:
+        cur_p = Path("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq")
+        base_p = Path("/sys/devices/system/cpu/cpu0/cpufreq/base_frequency")
+        if cur_p.is_file() and base_p.is_file():
+            cur_khz, base_khz = int(cur_p.read_text().strip()), int(base_p.read_text().strip())
+            boost_str = f"Boost ({cur_khz/1e6:.2f}GHz)" if cur_khz > base_khz else f"Base ({cur_khz/1e6:.2f}GHz)"
+        elif Path("/sys/devices/system/cpu/cpufreq/boost").is_file():
+            boost_str = "Enabled" if Path("/sys/devices/system/cpu/cpufreq/boost").read_text().strip() == "1" else "Off"
+    except Exception:
+        pass
+    throt_str = "N/A"
+    throt_p = Path("/sys/devices/system/cpu/cpu0/thermal_throttle/package_throttle_count")
+    if throt_p.is_file():
+        try:
+            throt_str = throt_p.read_text().strip()
+        except Exception:
+            pass
     disk = shutil.disk_usage(worker.output_dir)
-    free_gb = disk.free / (1024**3)
-    return {
-        "cpu": f"{cpu_pct}%",
-        "ram": mem_str,
-        "disk_free": f"{free_gb:.1f} GB free",
-    }
+    return {"cpu": f"{cpu_pct}%", "ram": mem_str, "disk_free": f"{disk.free / (1024**3):.1f} GB free", "temp": temp_str, "boost": boost_str, "throttles": throt_str}
 
 def _dashboard_context(request: Request) -> dict[str, object]:
     cfg = worker.config_mgr.load()
@@ -106,18 +131,19 @@ def _dashboard_context(request: Request) -> dict[str, object]:
         for p in worker.scanner.list_candidates(priority_top_folder=worker.active_top_folder)
     ]
     failed_reports = []
-    failed_dir = worker.watch_dir / "_failed"
-    if failed_dir.exists():
-        for err_file in sorted(failed_dir.rglob("*.error.txt")):
-            content = err_file.read_text(encoding="utf-8", errors="replace")
-            issue_title = urllib.parse.quote(f"Encode failure: {err_file.stem}")
-            issue_body = urllib.parse.quote(f"```\n{content[:1200]}\n```")
-            github_url = f"https://github.com{issue_title}&body={issue_body}"
-            failed_reports.append({
-                "name": err_file.name.replace(".error.txt", ""),
-                "details": content,
-                "github_url": github_url,
-            })
+    eligible_failed_count = 0
+    for item in worker.list_failed_items():
+        content = str(item["details"])
+        issue_title = urllib.parse.quote(f"Encode failure: {item['name']}")
+        issue_body = urllib.parse.quote(f"```\n{content[:1200]}\n```")
+        if not item["hard_dead"]:
+            eligible_failed_count += 1
+        failed_reports.append({
+            "name": item["name"],
+            "details": content,
+            "hard_dead": item["hard_dead"],
+            "github_url": f"https://github.com{issue_title}&body={issue_body}",
+        })
 
     reclaimable_gb = worker.get_reclaimable_originals_bytes() / (1024**3)
     return {
@@ -131,7 +157,9 @@ def _dashboard_context(request: Request) -> dict[str, object]:
         "language_choices": LANGUAGE_CHOICES,
         "pending_files": pending_files,
         "failed_reports": failed_reports,
+        "eligible_failed_count": eligible_failed_count,
         "reclaimable_gb": f"{reclaimable_gb:.2f}",
+        "leftover_folders": worker.list_leftover_nonvideo_folders(),
         "hw_accel_available": Path("/dev/dri/renderD128").exists(),
     }
 
@@ -257,19 +285,65 @@ def api_clear_originals() -> RedirectResponse:
     return RedirectResponse(url="/", status_code=303)
 
 
+@app.get("/api/check-updates")
+def api_check_updates():
+    local_sha = BUILD_INFO_FILE.read_text(encoding="utf-8").strip() if BUILD_INFO_FILE.is_file() else ""
+    try:
+        req = urllib.request.Request("https://github.com", headers={"Accept": "application/vnd.github+json", "User-Agent": "AVE-UpdateCheck"})
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        remote_sha = str(data.get("sha", ""))[:7]
+        msg = str((data.get("commit") or {}).get("message", "")).splitlines()[:65]
+        if not local_sha or local_sha == "unknown":
+            return JSONResponse({"ok": True, "message": f"Latest GitHub commit: {remote_sha} ({msg}). Run ./install.sh --upgrade"})
+        if local_sha.startswith(remote_sha) or remote_sha.startswith(local_sha):
+            return JSONResponse({"ok": True, "message": f"Up to date ({local_sha})"})
+        return JSONResponse({"ok": True, "message": f"Update available: {local_sha} -> {remote_sha} ({msg}). Run ./install.sh --upgrade"})
+    except Exception as exc:
+        return JSONResponse({"ok": False, "message": f"Check failed: {exc}"})
+
+
+@app.post("/api/failed/retry")
+def api_retry_failed() -> RedirectResponse:
+    requeued, skipped = worker.retry_eligible_failed(max_prior_retries=1)
+    if requeued > 0:
+        worker.runner.status.banner_message = f"Re-queued {requeued} transient failure(s) into exact watch/ subfolders ({skipped} hard-dead excluded)."
+        worker.trigger_start()
+    else:
+        worker.runner.status.banner_message = f"No eligible transient failures to retry ({skipped} hard-dead excluded)."
+        worker.runner._save_status()
+    return RedirectResponse(url="/", status_code=303)
+
+@app.post("/api/sidecars/clean")
+def api_clean_sidecars() -> RedirectResponse:
+    moved, removed = worker.process_leftover_sidecars(mode="keep_media_dump_clutter")
+    worker.runner.status.banner_message = (
+        f"Cleaned {removed} finished folder(s) from watch/ ({moved} image/txt/audio file(s) moved to output/)."
+    )
+    worker.runner._save_status()
+    return RedirectResponse(url="/", status_code=303)
+
+
 @app.post("/api/settings")
 def api_update_settings(
     enable_ram_scratch: bool = Form(False),
     thermal_cooldown_sec: int = Form(0),
     write_batch_summaries: bool = Form(False),
     theme: str = Form("dark"),
+    sidecar_mode: str = Form("leave"),
+    auto_retry_failed: bool = Form(False),
 ) -> RedirectResponse:
     cfg = worker.config_mgr.load()
     cfg.enable_ram_scratch = enable_ram_scratch
     cfg.thermal_cooldown_sec = max(0, min(30, thermal_cooldown_sec))
     cfg.write_batch_summaries = write_batch_summaries
     cfg.theme = "light" if theme == "light" else "dark"
+    if sidecar_mode in {"leave", "keep_media_dump_clutter", "dump_all"}:
+        cfg.sidecar_mode = sidecar_mode
+    cfg.auto_retry_failed = auto_retry_failed
     worker.config_mgr.save(cfg)
+    if cfg.sidecar_mode != "leave":
+        worker.process_leftover_sidecars(mode=cfg.sidecar_mode)
     return RedirectResponse(url="/", status_code=303)
 
 

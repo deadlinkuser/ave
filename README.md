@@ -42,6 +42,7 @@ Once running, open **`http://127.0.0.1:8488`** in your browser.
 
 ## Directory Layout
 
+- **Direct Rip-to-Watch Workflow:** You can skip intermediate conversion utilities and feed raw disc rips or camera dumps straight into `watch/`. *(Optical disc ripping itself is intentionally kept outside AVE so encoding stays predictable and isolated.)*
 * **Runtime Data (`~/containers/ave`):** Contains `watch/`, `watch/_originals/`, `watch/_failed/`, `output/`, and `config/`.
 * **Config Backups (`~/backups/ave`):** Stores lightweight `.tar.gz` snapshots of your presets and settings.
 
