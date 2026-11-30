@@ -41,7 +41,6 @@ LANGUAGE_CHOICES = [
 ]
 
 app = FastAPI(title="AVE — Automatic Video Encoder", version="1.0.0-beta")
-app.add_middleware(SessionMiddleware, secret_key=secrets.token_hex(32), max_age=86400 * 7)
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 worker = BatchWorker(BASE_DIR)
 
@@ -53,6 +52,9 @@ async def session_auth_guard(request: Request, call_next):
     if request.session.get("ave_auth") is True:
         return await call_next(request)
     return RedirectResponse(url="/login", status_code=303)
+
+
+app.add_middleware(SessionMiddleware, secret_key=secrets.token_hex(32), max_age=86400 * 7)
 
 
 def format_hhmmss(total_seconds: int) -> str:

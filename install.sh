@@ -194,7 +194,7 @@ case "$ACTION" in
         echo ""
         echo "=========================================="
         echo "  AVE is ready!                           "
-        echo "  Web GUI: http://127.0.0.1:$WEB_PORT     "
+        echo "  Web GUI: http://127.0.0.1:$WEB_PORT (use http://, not https:// — allow exception if browser uses HTTPS-Only Mode)     "
         echo "  Watch folder: $DATA_DIR/watch           "
         echo "=========================================="
         ;;
