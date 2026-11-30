@@ -130,6 +130,12 @@ case "$ACTION" in
             read -r -p "Enable optional GPU hardware acceleration pass-through? (y/N): " ENABLE_GPU
             if [[ "${ENABLE_GPU,,}" == "y" || "${ENABLE_GPU,,}" == "yes" ]]; then
                 GPU_ENABLED="true"
+                for grp in render video; do
+                    if getent group "$grp" >/dev/null 2>&1 && ! id -nG "$USER" | grep -qw "$grp"; then
+                        echo "[WARN] User '$USER' is not in the '$grp' group (required for /dev/dri/renderD128)."
+                        echo "       Run: sudo usermod -aG render,video $USER  (then log out and back in)"
+                    fi
+                done
             fi
         fi
 
