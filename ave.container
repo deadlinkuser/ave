@@ -5,8 +5,7 @@ After=network-online.target
 [Container]
 Image=localhost/ave:latest
 ContainerName=ave
-DNS=1.1.1.1
-DNS=9.9.9.9
+Network=pasta:--dns-forward,1.1.1.1
 PublishPort=127.0.0.1:8488:8488
 Volume=%h/containers/ave:/data:Z
 ShmSize=8g
