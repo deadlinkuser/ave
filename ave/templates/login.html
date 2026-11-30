@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><title>AVE — Login</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #e2e8f0; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; }
+    .box { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 1.5rem; width: 320px; }
+    label { display: block; margin-top: 0.75rem; font-size: 0.85rem; color: #cbd5e1; }
+    input { width: 100%; box-sizing: border-box; margin-top: 0.25rem; padding: 0.5rem; background: #0f172a; color: #f8fafc; border: 1px solid #475569; border-radius: 6px; }
+    button { width: 100%; margin-top: 1rem; padding: 0.55rem; background: #3b82f6; color: #fff; border: none; border-radius: 6px; font-weight: 600; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <form method="post" action="/login" class="box">
+    <h2 style="margin:0 0 0.5rem; color:#38bdf8;">AVE Login</h2>
+    {% if err %}<div style="color:#f87171; font-size:0.85rem;">{{ err }}</div>{% endif %}
+    <label>Username <input type="text" name="username" required autofocus></label>
+    <label>Password <input type="password" name="password" required></label>
+    <button type="submit">Sign In</button>
+  </form>
+</body>
+</html>

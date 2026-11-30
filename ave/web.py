@@ -15,14 +15,15 @@ from pathlib import Path
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
+from starlette.middleware.sessions import SessionMiddleware
+from .auth import AuthManager
 
 from .models import Preset
 from .worker import BatchWorker
 
 BASE_DIR = Path(os.environ.get("AVE_DATA_DIR", Path.home() / "containers" / "ave"))
 TEMPLATES_DIR = Path(__file__).parent / "templates"
-WEB_PASSWORD = os.environ.get("AVE_WEB_PASSWORD", "").strip()
-WEB_USER = os.environ.get("AVE_WEB_USER", "ave").strip() or "ave"
+auth_mgr = AuthManager(BASE_DIR / "config", "ave", os.environ.get("AVE_WEB_USER", ""), os.environ.get("AVE_WEB_PASSWORD", ""))
 BUILD_INFO_FILE = Path("/app/BUILD_INFO")
 
 LANGUAGE_CHOICES = [
@@ -40,31 +41,18 @@ LANGUAGE_CHOICES = [
 ]
 
 app = FastAPI(title="AVE — Automatic Video Encoder", version="1.0.0-beta")
+app.add_middleware(SessionMiddleware, secret_key=secrets.token_hex(32), max_age=86400 * 7)
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 worker = BatchWorker(BASE_DIR)
 
 
 @app.middleware("http")
-async def optional_lan_auth(request: Request, call_next):
-    # [NOTE] Enforces HTTP Basic Auth per browser session only when AVE_WEB_PASSWORD is configured.
-    if not WEB_PASSWORD:
+async def session_auth_guard(request: Request, call_next):
+    if not auth_mgr.is_enabled() or request.url.path in {"/login", "/logout"}:
         return await call_next(request)
-
-    auth_header = request.headers.get("Authorization", "")
-    if auth_header.startswith("Basic "):
-        try:
-            decoded = base64.b64decode(auth_header.split(" ", 1)[1]).decode("utf-8")
-            user, passwd = decoded.split(":", 1)
-            if secrets.compare_digest(user, WEB_USER) and secrets.compare_digest(passwd, WEB_PASSWORD):
-                return await call_next(request)
-        except Exception:
-            pass
-
-    return Response(
-        content="Authentication required to access AVE.",
-        status_code=401,
-        headers={"WWW-Authenticate": 'Basic realm="AVE — Automatic Video Encoder"'},
-    )
+    if request.session.get("ave_auth") is True:
+        return await call_next(request)
+    return RedirectResponse(url="/login", status_code=303)
 
 
 def format_hhmmss(total_seconds: int) -> str:
@@ -161,12 +149,43 @@ def _dashboard_context(request: Request) -> dict[str, object]:
         "reclaimable_gb": f"{reclaimable_gb:.2f}",
         "leftover_folders": worker.list_leftover_nonvideo_folders(),
         "hw_accel_available": Path("/dev/dri/renderD128").exists(),
+        "auth_enabled": auth_mgr.is_enabled(),
+        "auth_user": auth_mgr.current_username(),
     }
 
 
 @app.on_event("startup")
 def on_startup() -> None:
     worker.start_background_loop()
+
+
+@app.get("/login", response_class=HTMLResponse)
+def login_page(request: Request, err: str = ""):
+    return templates.TemplateResponse(request, "login.html", {"request": request, "err": err})
+
+
+@app.post("/login")
+def login_submit(request: Request, username: str = Form(""), password: str = Form("")):
+    if auth_mgr.verify(username, password):
+        request.session["ave_auth"] = True
+        return RedirectResponse(url="/", status_code=303)
+    return RedirectResponse(url="/login?err=Invalid+credentials", status_code=303)
+
+
+@app.post("/logout")
+def logout_submit(request: Request):
+    request.session.clear()
+    return RedirectResponse(url="/login", status_code=303)
+
+
+@app.post("/api/auth/update")
+def api_auth_update(request: Request, current_pw: str = Form(""), new_user: str = Form("ave"), new_pw: str = Form("")):
+    ok, msg = auth_mgr.update_credentials(current_pw, new_user, new_pw)
+    if ok and auth_mgr.is_enabled():
+        request.session["ave_auth"] = True
+    worker.runner.status.banner_message = msg
+    worker.runner._save_status()
+    return RedirectResponse(url="/", status_code=303)
 
 
 @app.get("/", response_class=HTMLResponse)
