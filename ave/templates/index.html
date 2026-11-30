@@ -127,7 +127,7 @@
               data-summary="{{ p.container | upper }} &bull; {{ p.max_height ~ 'p' if p.max_height else 'Original' }} &bull; {{ p.video_codec | upper }} {{ p.bit_depth }}-bit{{ ' (VAAPI GPU)' if p.use_hw_accel else ' (CPU)' }} &bull; CRF {{ p.crf }} ({{ p.speed_preset }}) &bull; {{ p.audio_codec | upper }} &bull; Audio: {{ p.audio_languages | join(',') | upper }} &bull; Subs: {{ p.subtitle_languages | join(',') | upper }}"
               {% if p.id == cfg.default_preset_id %}selected{% endif %}
             >
-              {{ "★ " if p.id == cfg.default_preset_id else "" }}{{ p.name }}{{ ' (Default)' if p.id == config.default_preset_id else '' }}{{ " (Default)" if p.id == cfg.default_preset_id else "" }}
+              {{ "★ " if p.id == cfg.default_preset_id else "" }}{{ p.name }}{{ " (Default)" if p.id == cfg.default_preset_id else "" }}
             </option>
             {% endfor %}
           </select>
