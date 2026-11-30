@@ -1,4 +1,4 @@
-FROM docker.io/library/python:3.13-slim-bookworm
+FROM docker.io/library/python:3.13-slim-trixie
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
