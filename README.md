@@ -23,6 +23,15 @@ AVE is a self-hosted, rootless-container video transcoding queue with a lightwei
 
 AVE works with both rootless [Podman](https://podman.io) (recommended, using systemd Quadlet) and Docker.
 
+### Option B — Quick Start Without `git` (`curl` + `tar`)
+```bash
+mkdir -p ~/DEV/github-repos/ave
+curl -fsSL https://github.com/deadlinkuser/ave/archive/refs/heads/main.tar.gz | tar -xz --strip-components=1 -C ~/DEV/github-repos/ave
+cd ~/DEV/github-repos/ave
+./install.sh
+```
+
+### Option A — Quick Start With `git`
 ```bash
 mkdir -p ~/DEV/github-repos
 git clone https://github.com/deadlinkuser/ave.git ~/DEV/github-repos/ave
