@@ -178,8 +178,11 @@ class EncodeRunner:
                 stderr_tail = stderr_output.splitlines()[-5:]
         self._active_proc = None
 
-        # [NOTE] Hard stop cleanup: discard .part file and leave source untouched without quarantining.
-        if self._hard_stop_requested:
+        # [NOTE] Hard stop or external container SIGTERM/SIGINT: discard .part and leave source untouched.
+        sigterm_exit = returncode in (-15, -2, 143, 130, 255) or any(
+            "received signal 15" in ln or "received signal 2" in ln for ln in stderr_tail
+        )
+        if self._hard_stop_requested or sigterm_exit:
             self._cleanup_part_file(plan.temp_part_path)
             self.status.current_file = None
             self.status.state = EngineState.STOPPED
@@ -290,7 +293,19 @@ class EncodeRunner:
 
     def _apply_progress_metric(self, key: str, val: str, total_duration_sec: float) -> None:
         # [NOTE] Updates progress %, fps, speed multiplier, and ETA from ffmpeg -progress key=value lines.
-        if key == "fps":
+        if key == "frame":
+            try:
+                cur_frame = int(val)
+                if cur_frame > 0 and self.status.fps > 0 and total_duration_sec > 0 and self.status.progress_percent == 0.0:
+                    est_sec = cur_frame / max(self.status.fps, 1.0)
+                    # Only used as fallback before out_time_us arrives
+                    if self.status.file_elapsed_sec > 0:
+                        est_media_sec = self.status.file_elapsed_sec * (self.status.fps / 24.0)
+                        pct = min(99.9, (est_media_sec / total_duration_sec) * 100.0)
+                        self.status.progress_percent = round(pct, 1)
+            except ValueError:
+                pass
+        elif key == "fps":
             try:
                 self.status.fps = round(float(val), 1)
             except ValueError:
