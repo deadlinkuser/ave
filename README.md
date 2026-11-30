@@ -51,6 +51,13 @@ Once running, open **`http://127.0.0.1:8488`** in your browser.
 
 ---
 
+## How Smart RAM Scratch (`/dev/shm`) Works
+
+When enabled under **Engine & Safety Settings**, AVE checks available Linux shared memory (`/dev/shm`) before starting each file:
+- **Safety Formula:** AVE only encodes in RAM when `free_shm > (source_file_size × 1.5) + 2 GB`.
+- **Automatic Disk Fallback:** If a large 4K movie exceeds safe RAM headroom, AVE automatically falls back to standard disk scratch (`output/*.part`) so it never triggers an out-of-memory kill.
+- **Why Use It:** Eliminates temporary `.part` write wear on SSDs and keeps temporary encode blocks out of ZFS snapshots.
+
 ## Companion Projects
 
 * **[easy-jellyfin-setup](https://github.com):** Rootless container installer and backup utility for Jellyfin Media Server—pair it with AVE to keep your media library compact, standardized, and direct-play friendly.

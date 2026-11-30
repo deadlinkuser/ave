@@ -293,7 +293,7 @@ def api_check_updates():
         with urllib.request.urlopen(req, timeout=8) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         remote_sha = str(data.get("sha", ""))[:7]
-        msg = str((data.get("commit") or {}).get("message", "")).splitlines()[:65]
+        msg = str((data.get("commit") or {}).get("message", "")).splitlines(); msg = (msg if msg else "")[:65]
         if not local_sha or local_sha == "unknown":
             return JSONResponse({"ok": True, "message": f"Latest GitHub commit: {remote_sha} ({msg}). Run ./install.sh --upgrade"})
         if local_sha.startswith(remote_sha) or remote_sha.startswith(local_sha):

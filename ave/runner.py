@@ -112,8 +112,9 @@ class EncodeRunner:
         assert self._active_proc.stdout is not None
         last_progress_mono = time.monotonic()
         last_out_time_us = -1
+        last_cpu_ticks = -1
         stalled_reason = ""
-        STALL_TIMEOUT_SEC = 300.0
+        BASE_STALL_SEC = 900.0
 
         while True:
             ready, _, _ = select.select([self._active_proc.stdout], [], [], 2.0)
@@ -141,9 +142,19 @@ class EncodeRunner:
                         last_progress_mono = now
                     self._apply_progress_metric(key, val, plan.media.duration_sec)
 
-            # [NOTE] Kill hung ffmpeg if no frame/time progress occurs for 5 minutes.
-            if now - last_progress_mono >= STALL_TIMEOUT_SEC and self._active_proc.poll() is None:
-                stalled_reason = f"FFmpeg stalled with no progress for {int(STALL_TIMEOUT_SEC)}s (corrupt stream/demuxer deadlock)"
+            # [NOTE] Check /proc/<pid>/stat CPU ticks so heavy 10-bit frames under Courtesy Yield are never false-killed.
+            if self._active_proc.poll() is None:
+                try:
+                    stat_fields = Path(f"/proc/{self._active_proc.pid}/stat").read_text().rsplit(")", 1)[-1].split()
+                    cur_ticks = int(stat_fields) + int(stat_fields)
+                    if cur_ticks > last_cpu_ticks:
+                        last_cpu_ticks = cur_ticks
+                        last_progress_mono = now
+                except Exception:
+                    pass
+            limit_sec = BASE_STALL_SEC * (2.0 if self.status.system_throttled else 1.0)
+            if now - last_progress_mono >= limit_sec and self._active_proc.poll() is None:
+                stalled_reason = f"FFmpeg frozen with zero CPU/frame progress for {int(limit_sec)}s (cold hang/deadlock)"
                 try:
                     self._active_proc.kill()
                 except Exception:
