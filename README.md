@@ -62,6 +62,7 @@ When enabled under **Engine & Safety Settings**, AVE checks available Linux shar
 
 ## Companion Projects
 
+* **[AVF — Automatic Video Finder](https://github.com/deadlinkuser/avf):** Read-only media library scanner that finds oversized or legacy-codec folders and queues them directly into AVE.
 * **[easy-jellyfin-setup](https://github.com/deadlinkuser/easy-jellyfin-setup):** Rootless container installer and backup utility for Jellyfin Media Server—pair it with AVE to keep your media library compact, standardized, and direct-play friendly.
 
 ---
