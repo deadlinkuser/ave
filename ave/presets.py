@@ -18,7 +18,7 @@ BUILTIN_PRESETS: list[Preset] = [
     # [NOTE] Shipped default: MKV, 1080p ceiling, HEVC 10-bit, CRF 22, fast, AAC, ENG/ENG.
     Preset(
         id="builtin_hevc_balanced",
-        name="HEVC Balanced (Default)",
+        name="HEVC Balanced",
         is_builtin=True,
         container="mkv",
         max_height=1080,
