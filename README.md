@@ -25,7 +25,7 @@ AVE works with both rootless [Podman](https://podman.io) (recommended, using sys
 
 ```bash
 mkdir -p ~/DEV/github-repos
-git clone https://github.comave.git ~/DEV/github-repos/ave
+git clone https://github.com/deadlinkuser/ave.git ~/DEV/github-repos/ave
 cd ~/DEV/github-repos/ave
 ./install.sh
 ```
@@ -62,7 +62,7 @@ When enabled under **Engine & Safety Settings**, AVE checks available Linux shar
 
 ## Companion Projects
 
-* **[easy-jellyfin-setup](https://github.com):** Rootless container installer and backup utility for Jellyfin Media Server—pair it with AVE to keep your media library compact, standardized, and direct-play friendly.
+* **[easy-jellyfin-setup](https://github.com/deadlinkuser/easy-jellyfin-setup):** Rootless container installer and backup utility for Jellyfin Media Server—pair it with AVE to keep your media library compact, standardized, and direct-play friendly.
 
 ---
 
@@ -70,7 +70,7 @@ When enabled under **Engine & Safety Settings**, AVE checks available Linux shar
 
 Feedback, feature ideas, and bug reports are always welcome!
 * See **[REPORTING_BUGS.txt](REPORTING_BUGS.txt)** for step-by-step instructions on exporting logs.
-* Submit feedback or issues anytime at **[GitHub Issues](https://github.com)**.
+* Submit feedback or issues anytime at **[GitHub Issues](https://github.com/deadlinkuser/ave/issues)**.
 
 ## License
 
