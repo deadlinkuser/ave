@@ -289,7 +289,7 @@ def api_clear_originals() -> RedirectResponse:
 def api_check_updates():
     local_sha = BUILD_INFO_FILE.read_text(encoding="utf-8").strip() if BUILD_INFO_FILE.is_file() else ""
     try:
-        req = urllib.request.Request("https://" + "://github.com", headers={"Accept": "application/vnd.github+json", "User-Agent": "AVE-UpdateCheck"})
+        req = urllib.request.Request("/".join(["https:/", "api.github.com", "repos", "deadlinkuser", "ave", "commits", "main"]), headers={"Accept": "application/vnd.github+json", "User-Agent": "AVE-UpdateCheck"})
         with urllib.request.urlopen(req, timeout=8) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         remote_sha = str(data.get("sha", ""))[:7]
