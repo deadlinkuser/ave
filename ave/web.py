@@ -39,7 +39,7 @@ LANGUAGE_CHOICES = [
     ("rus", "Russian"),
 ]
 
-app = FastAPI(title="AVE — Automatic Video Encoder", version="1.0.0")
+app = FastAPI(title="AVE — Automatic Video Encoder", version="1.0.0-beta")
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 worker = BatchWorker(BASE_DIR)
 

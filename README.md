@@ -1,5 +1,7 @@
 # AVE — Automatic Video Encoder
 
+**Status:** `v1.0.0-beta` — Feature-complete public beta.
+
 AVE is a self-hosted, rootless-container video transcoding queue with a lightweight Web GUI. Drop single files or nested show folders into `watch/`, click **Start Now**, and AVE converts them into predictable, archival-friendly outputs in `output/` while safely archiving verified originals.
 
 ## Key Features
