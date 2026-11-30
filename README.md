@@ -25,7 +25,7 @@ AVE works with both rootless [Podman](https://podman.io) (recommended, using sys
 
 ```bash
 mkdir -p ~/DEV/github-repos
-git clone https://github.com ~/DEV/github-repos/ave
+git clone https://github.comave.git ~/DEV/github-repos/ave
 cd ~/DEV/github-repos/ave
 ./install.sh
 ```
