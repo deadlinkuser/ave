@@ -322,10 +322,9 @@ class BatchWorker:
             for name, in_b, out_b in entries:
                 lines.append(f"{name}: {in_b / (1024*1024):.1f} MB -> {out_b / (1024*1024):.1f} MB")
 
-            if folder == self.output_dir:
-                summary_path = self.output_dir / f"_root_files_{saved_mb:.0f}MB_saved.txt"
-            else:
-                summary_path = folder / "_ave_summary.txt"
-            summary_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            rf = self.config_mgr.config_file.parent / "results.json"
+            hist = json.loads(rf.read_text(encoding="utf-8")) if rf.exists() else []
+            hist.insert(0, {"ts": datetime.now().strftime("%Y-%m-%d %H:%M"), "folder": folder.name if folder != self.output_dir else "root", "count": len(entries), "saved_mb": round(saved_mb, 1), "details": "\n".join(lines[4:])})
+            rf.write_text(json.dumps(hist[:50], indent=2), encoding="utf-8")
 
         self._batch_saved_bytes.clear()
