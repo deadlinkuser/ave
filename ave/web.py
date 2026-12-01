@@ -147,7 +147,7 @@ def _dashboard_context(request: Request) -> dict[str, object]:
         "language_choices": LANGUAGE_CHOICES,
         "pending_files": pending_files,
         "failed_reports": failed_reports,
-        "batch_results": json.loads((config_mgr.config_file.parent / "results.json").read_text(encoding="utf-8")) if (config_mgr.config_file.parent / "results.json").exists() else [],
+        "batch_results": json.loads((worker.config_mgr.config_file.parent / "results.json").read_text(encoding="utf-8")) if (worker.config_mgr.config_file.parent / "results.json").exists() else [],
         "eligible_failed_count": eligible_failed_count,
         "reclaimable_gb": f"{reclaimable_gb:.2f}",
         "leftover_folders": worker.list_leftover_nonvideo_folders(),
@@ -159,7 +159,7 @@ def _dashboard_context(request: Request) -> dict[str, object]:
 
 @app.post("/api/results/clear")
 def clear_results() -> RedirectResponse:
-    rf = config_mgr.config_file.parent / "results.json"
+    rf = worker.config_mgr.config_file.parent / "results.json"
     if rf.exists(): rf.unlink()
     return RedirectResponse(url="/", status_code=303)
 
