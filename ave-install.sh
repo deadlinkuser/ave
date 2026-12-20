@@ -11,6 +11,11 @@ BACKUP_DIR="${AVE_BACKUP_DIR:-$HOME/backups/ave}"
 QUADLET_FILE="$HOME/.config/containers/systemd/ave.container"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# Auto-save standalone script to ~/ave-install.sh when invoked via bash -c "$(curl ...)"
+if [[ ! -f "${BASH_SOURCE[0]:-}" && ! -f "$HOME/ave-install.sh" ]]; then
+    curl -fsSL "https://https://githubusercontent.com" -o "$HOME/ave-install.sh" && chmod +x "$HOME/ave-install.sh" || true
+fi
+
 detect_runtime() {
     if command -v podman >/dev/null 2>&1; then
         echo "podman"
