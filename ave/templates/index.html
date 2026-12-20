@@ -307,6 +307,21 @@
       <button type="button" onclick="document.getElementById('stop-modal').close()">Cancel</button>
     </div>
   </dialog>
+  <dialog id="update-modal">
+    <h3 style="margin-top:0;">AVE Software Update</h3>
+    <p id="update-msg" class="muted">Checking for updates...</p>
+    <div id="update-cli-box" style="display:none; margin-bottom:0.85rem;">
+      <div class="muted" style="margin-bottom:0.35rem;">Run this command in your terminal to upgrade:</div>
+      <div style="display:flex; gap:0.4rem;">
+        <input type="text" id="update-cli-cmd" value="~/ave-install.sh --upgrade" readonly class="mono">
+        <button type="button" onclick="navigator.clipboard?.writeText('~/ave-install.sh --upgrade'); this.textContent='Copied!'">Copy</button>
+      </div>
+    </div>
+    <div style="display:flex; gap:0.5rem; justify-content:flex-end; flex-wrap:wrap;">
+      <button type="button" id="upgrade-now-btn" class="btn-primary" style="display:none;" onclick="triggerOneClickUpgrade()">Upgrade Now</button>
+      <button type="button" onclick="document.getElementById('update-modal').close()">Close</button>
+    </div>
+  </dialog>
   <script>const avfBtn = document.getElementById("open-avf-btn"); if (avfBtn) avfBtn.href = `${window.location.protocol}//${window.location.hostname}:8489`;
     function stepScroll(id, d) { const el = document.getElementById(id); if (el) el.scrollBy({ top: d, behavior: "smooth" }); }
     function toggleRetryCount() { const s = document.getElementById("retry-mode-sel"); const w = document.getElementById("retry-count-wrap"); if (s && w) w.style.display = s.value === "count" ? "inline-block" : "none"; }
@@ -319,6 +334,54 @@
       else if (saved === "open") el.setAttribute("open", "");
       el.addEventListener("toggle", () => localStorage.setItem("ave_" + id, el.open ? "open" : "closed"));
     });
-    async function checkUpdates() { try { const r = await fetch("/api/check-updates"); const d = await r.json(); alert(d.message || "Done"); } catch (e) { alert("Update check failed"); } }</script>
+    async function checkUpdates() {
+      const dlg = document.getElementById("update-modal");
+      const msg = document.getElementById("update-msg");
+      const upgBtn = document.getElementById("upgrade-now-btn");
+      const cliBox = document.getElementById("update-cli-box");
+      msg.textContent = "Checking GitHub for the latest AVE release...";
+      upgBtn.style.display = "none";
+      cliBox.style.display = "none";
+      dlg.showModal();
+      try {
+        const r = await fetch("/api/check-updates");
+        const d = await r.json();
+        msg.textContent = d.message || "Check complete.";
+        if (d.update_available) {
+          if (d.can_1click) upgBtn.style.display = "inline-block";
+          else cliBox.style.display = "block";
+        }
+      } catch (e) {
+        msg.textContent = "Could not reach GitHub to check for updates.";
+      }
+    }
+    async function triggerOneClickUpgrade() {
+      const msg = document.getElementById("update-msg");
+      const upgBtn = document.getElementById("upgrade-now-btn");
+      upgBtn.disabled = true;
+      upgBtn.textContent = "Upgrading...";
+      try {
+        const r = await fetch("/api/upgrade", { method: "POST" });
+        const d = await r.json();
+        msg.textContent = d.message || "Upgrade started...";
+        if (r.ok) {
+          setTimeout(() => {
+            const poll = setInterval(async () => {
+              try {
+                const ping = await fetch("/partials/live");
+                if (ping.ok) { clearInterval(poll); window.location.reload(); }
+              } catch (e) {}
+            }, 2500);
+          }, 5000);
+        } else {
+          upgBtn.disabled = false;
+          upgBtn.textContent = "Upgrade Now";
+        }
+      } catch (e) {
+        msg.textContent = "Failed to trigger upgrade.";
+        upgBtn.disabled = false;
+        upgBtn.textContent = "Upgrade Now";
+      }
+    }</script>
 </body>
 </html>

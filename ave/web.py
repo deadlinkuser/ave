@@ -322,13 +322,25 @@ def api_check_updates():
             data = json.loads(resp.read().decode("utf-8"))
         remote_sha = str(data.get("sha", ""))[:7]
         msg = str((data.get("commit") or {}).get("message", "")).splitlines(); msg = (msg if msg else "")[:65]
+        can_1click = (BASE_DIR / "config" / ".systemd_upgrade_ready").is_file()
         if not local_sha or local_sha == "unknown":
-            return JSONResponse({"ok": True, "message": f"Latest GitHub commit: {remote_sha} ({msg}). Run ./ave-install.sh --upgrade"})
+            return JSONResponse({"ok": True, "update_available": True, "can_1click": can_1click, "message": f"Latest GitHub commit: {remote_sha} ({msg})."})
         if local_sha.startswith(remote_sha) or remote_sha.startswith(local_sha):
-            return JSONResponse({"ok": True, "message": f"Up to date ({local_sha})"})
-        return JSONResponse({"ok": True, "message": f"Update available: {local_sha} -> {remote_sha} ({msg}). Run ./ave-install.sh --upgrade"})
+            return JSONResponse({"ok": True, "update_available": False, "can_1click": can_1click, "message": f"You are up to date ({local_sha})."})
+        return JSONResponse({"ok": True, "update_available": True, "can_1click": can_1click, "message": f"Update available: {local_sha} -> {remote_sha} ({msg})."})
     except Exception as exc:
         return JSONResponse({"ok": False, "message": f"Check failed: {exc}"})
+
+
+@app.post("/api/upgrade")
+def api_trigger_upgrade():
+    if worker.runner.status.state.value not in {"idle", "stopped"}:
+        return JSONResponse({"ok": False, "message": "Please pause or stop the active encode queue before upgrading."}, status_code=409)
+    flag = BASE_DIR / "config" / ".upgrade_requested"
+    flag.write_text("upgrade\n", encoding="utf-8")
+    worker.runner.status.banner_message = "Upgrade started — AVE is backing up config, pulling the latest image, and restarting (~15s)..."
+    worker.runner._save_status()
+    return JSONResponse({"ok": True, "message": "Upgrade triggered! AVE will restart automatically in ~15 seconds."})
 
 
 @app.post("/api/failed/retry")

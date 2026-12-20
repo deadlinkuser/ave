@@ -90,12 +90,15 @@ case "$ACTION" in
         if [[ "${DO_BAK,,}" != "n" && "${DO_BAK,,}" != "no" ]]; then
             backup_config
         fi
+        systemctl --user disable --now ave-upgrade.path 2>/dev/null || true
+        rm -f "$HOME/.config/systemd/user/ave-upgrade.path" "$HOME/.config/systemd/user/ave-upgrade.service"
+        rm -f "$DATA_DIR/config/.systemd_upgrade_ready" "$DATA_DIR/config/.upgrade_requested"
         if [[ -f "$QUADLET_FILE" ]]; then
             systemctl --user stop ave.service 2>/dev/null || true
             systemctl --user disable ave.service 2>/dev/null || true
             rm -f "$QUADLET_FILE"
-            systemctl --user daemon-reload 2>/dev/null || true
         fi
+        systemctl --user daemon-reload 2>/dev/null || true
         "$RUNTIME" stop ave >/dev/null 2>&1 || true
         "$RUNTIME" rm ave >/dev/null 2>&1 || true
         "$RUNTIME" rmi "$IMAGE_REF" localhost/ave:latest >/dev/null 2>&1 || true
@@ -113,7 +116,30 @@ case "$ACTION" in
         fetch_or_build_image "$RUNTIME"
         if [[ -f "$QUADLET_FILE" ]]; then
             sed -i "s|^Image=.*|Image=$IMAGE_REF|" "$QUADLET_FILE"
+            mkdir -p "$HOME/.config/systemd/user"
+            cp -f "$SCRIPT_DIR/ave-install.sh" "$HOME/ave-install.sh" 2>/dev/null || true
+            chmod +x "$HOME/ave-install.sh" 2>/dev/null || true
+            touch "$DATA_DIR/config/.systemd_upgrade_ready"
+            cat > "$HOME/.config/systemd/user/ave-upgrade.path" <<UPATH
+[Unit]
+Description=Watch for AVE 1-click Web UI upgrade requests
+
+[Path]
+PathExists=$DATA_DIR/config/.upgrade_requested
+
+[Install]
+WantedBy=default.target
+UPATH
+            cat > "$HOME/.config/systemd/user/ave-upgrade.service" <<USVC
+[Unit]
+Description=Run AVE host upgrade triggered from Web UI
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/env bash -c 'rm -f "$DATA_DIR/config/.upgrade_requested" && "$HOME/ave-install.sh" --upgrade'
+USVC
             systemctl --user daemon-reload
+            systemctl --user enable --now ave-upgrade.path
             systemctl --user restart ave.service
             echo "[AVE] Upgraded and restarted systemd Quadlet service (ave.service)."
         else
