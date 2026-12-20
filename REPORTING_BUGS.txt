@@ -26,7 +26,8 @@ unexpected error, please share a quick report so we can fix it.
    - If a file appears under "Quarantined (_failed)" in the Web GUI, click the
      "Report Issue" link next to it to open a pre-filled GitHub issue.
    - Or open an issue directly at:
-     https://github.com
+     https://github.com/deadlinkuser/ave/issues/issues
+
 
    Please include:
    - Your OS and CPU/GPU model (e.g., Debian 13, Intel i5-6500 or Intel N150)
