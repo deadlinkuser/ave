@@ -24,7 +24,7 @@ AVE is a self-hosted, rootless-container video transcoding queue with a lightwei
 One command downloads the standalone installer, fetches the latest pre-built container image, and registers the systemd service:
 
 ```bash
-bash -c "\$(curl -fsSL https://https://githubusercontent.com)"
+bash -c "\$(curl -fsSL https://raw.githubusercontent.com/deadlinkuser/ave/main/ave-install.sh"
 ```
 
 > **Note:** Run as your standard user (do **not** use `sudo`), and avoid `bash <(curl ...)` process substitution.
