@@ -19,35 +19,24 @@ AVE is a self-hosted, rootless-container video transcoding queue with a lightwei
 
 ---
 
-## Quick Start & Lifecycle Commands
+## Quick Start
 
-AVE works with both rootless [Podman](https://podman.io) (recommended, using systemd Quadlet) and Docker.
+One command downloads the standalone installer, fetches the latest pre-built container image, and registers the systemd service:
 
-### Option B — Quick Start Without `git` (`curl` + `tar`)
 ```bash
-mkdir -p ~/DEV/github-repos/ave
-curl -fsSL https://github.com/deadlinkuser/ave/archive/refs/heads/main.tar.gz | tar -xz --strip-components=1 -C ~/DEV/github-repos/ave
-cd ~/DEV/github-repos/ave
-./install.sh
+bash -c "\$(curl -fsSL https://https://githubusercontent.com)"
 ```
 
-### Option A — Quick Start With `git`
-```bash
-mkdir -p ~/DEV/github-repos
-git clone https://github.com/deadlinkuser/ave.git ~/DEV/github-repos/ave
-cd ~/DEV/github-repos/ave
-./install.sh
-```
+> **Note:** Run as your standard user (do **not** use `sudo`), and avoid `bash <(curl ...)` process substitution.
 
-### Lifecycle Management
-```bash
-./install.sh --install     # Interactive setup (data path, port, LAN password, GPU, boot auto-start)
-./install.sh --upgrade     # Backs up config/, pulls latest updates, and rebuilds the container
-./install.sh --backup      # Saves a lightweight config/ archive to ~/backups/ave/
-./install.sh --uninstall   # Removes container/service while keeping ~/containers/ave data safe
-```
+Then open **`http://127.0.0.1:8488`** in your browser.
 
-Once running, open **`http://127.0.0.1:8488`** in your browser.
+### Everyday Lifecycle Commands
+```bash
+~/ave-install.sh --upgrade     # Backs up config/, pulls latest image, and restarts AVE
+~/ave-install.sh --backup      # Saves a lightweight config/ archive to ~/backups/ave/
+~/ave-install.sh --uninstall   # Removes container/service while keeping ~/containers/ave safe
+```
 
 ---
 
