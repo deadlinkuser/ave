@@ -12,7 +12,7 @@ from ave.web import find_available_port
 
 def main() -> None:
     data_dir = Path(os.environ.get("AVE_DATA_DIR", "/data"))
-    for sub in ("watch", "output", "config"):
+    for sub in ("watch", "output", "incomplete", "config"):
         (data_dir / sub).mkdir(parents=True, exist_ok=True)
 
     preferred_port = int(os.environ.get("AVE_PORT", "8488"))

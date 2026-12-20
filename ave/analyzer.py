@@ -53,8 +53,9 @@ class ProbeError(Exception):
 class MediaAnalyzer:
     # [NOTE] Translates raw ffprobe JSON + active Preset into a validated EncodePlan.
 
-    def __init__(self, output_dir: Path, shm_dir: Path = Path("/dev/shm")) -> None:
+    def __init__(self, output_dir: Path, shm_dir: Path = Path("/dev/shm"), incomplete_dir: Path | None = None) -> None:
         self.output_dir = Path(output_dir)
+        self.incomplete_dir = Path(incomplete_dir) if incomplete_dir else (self.output_dir.parent / "incomplete")
         self.shm_dir = Path(shm_dir)
 
     @staticmethod
@@ -149,9 +150,12 @@ class MediaAnalyzer:
         if preset.max_height is not None and source_height > preset.max_height:
             target_height = preset.max_height
 
-        # [NOTE] Resolve output path preserving nested Show/Season folder structure.
+        # [NOTE] Stage multi-file folders in /data/incomplete until the entire folder set completes (#1).
         rel_out = media.relative_path.with_suffix(f".{preset.container}")
-        output_path = self.output_dir / rel_out
+        if len(media.relative_path.parts) > 1:
+            output_path = self.incomplete_dir / rel_out
+        else:
+            output_path = self.output_dir / rel_out
 
         # [NOTE] Check Smart Passthrough eligibility (matching codec, no downscale needed, under size threshold).
         action = JobAction.TRANSCODE

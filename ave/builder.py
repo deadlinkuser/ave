@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 from pathlib import Path
 
 from .models import EncodePlan, JobAction
@@ -13,11 +14,27 @@ VAAPI_DEVICE = Path("/dev/dri/renderD128")
 class CommandBuilder:
     # [NOTE] Builds deterministic ffmpeg command arrays with dark-scene AQ, thread caps, and optional VAAPI GPU.
 
+    _vaapi_10bit_supported: bool | None = None
+
     @staticmethod
     def vaapi_available() -> bool:
         return VAAPI_DEVICE.exists()
 
-    def build_command(self, plan: EncodePlan, cpu_count: int | None = None, force_cpu: bool = False) -> list[str]:
+    @classmethod
+    def vaapi_supports_10bit(cls) -> bool:
+        if cls._vaapi_10bit_supported is not None:
+            return cls._vaapi_10bit_supported
+        try:
+            proc = subprocess.run(
+                ["vainfo", "--display", "drm", "--device", str(VAAPI_DEVICE)],
+                capture_output=True, text=True, check=False, timeout=5,
+            )
+            cls._vaapi_10bit_supported = "VAProfileHEVCMain10" in (proc.stdout + proc.stderr)
+        except Exception:
+            cls._vaapi_10bit_supported = False
+        return cls._vaapi_10bit_supported
+
+    def build_command(self, plan: EncodePlan, cpu_count: int | None = None, force_cpu: bool = False, strip_problem_tracks: bool = False) -> list[str]:
         # [NOTE] Dispatches to transcode (CPU or VAAPI), error-cleanup remux, or direct copy command generation.
         cores = cpu_count or os.cpu_count() or 4
 
@@ -30,9 +47,9 @@ class CommandBuilder:
             and self.vaapi_available()
             and plan.preset.video_codec in {"hevc", "h264"}
         )
-        return self._build_transcode_args(plan, cores, use_vaapi=use_vaapi)
+        return self._build_transcode_args(plan, cores, use_vaapi=use_vaapi, strip_problem_tracks=strip_problem_tracks)
 
-    def _build_transcode_args(self, plan: EncodePlan, cpu_count: int, use_vaapi: bool = False) -> list[str]:
+    def _build_transcode_args(self, plan: EncodePlan, cpu_count: int, use_vaapi: bool = False, strip_problem_tracks: bool = False) -> list[str]:
         # [NOTE] Configures libx265/libsvtav1/libx264 or VAAPI GPU pipeline, scaling, audio, and SRT subtitles.
         preset = plan.preset
         cmd: list[str] = [
@@ -58,15 +75,17 @@ class CommandBuilder:
         primary_video = next(s for s in plan.media.streams if s.codec_type == "video")
         cmd.extend(["-map", f"0:{primary_video.index}"])
 
-        # [NOTE] Map selected audio tracks, or explicitly disable audio (-an) if source is silent.
-        if plan.has_audio and plan.selected_audio_indices:
-            for stream_idx in plan.selected_audio_indices:
+        # [NOTE] On corrupt-track retry (#8), keep only primary audio and strip all subtitles/secondary streams.
+        active_audio = plan.selected_audio_indices[:1] if strip_problem_tracks else plan.selected_audio_indices
+        if plan.has_audio and active_audio:
+            for stream_idx in active_audio:
                 cmd.extend(["-map", f"0:{stream_idx}"])
         else:
             cmd.append("-an")
 
-        # [NOTE] Map compatible subtitles (stream copy) and convertible text subtitles (convert to SRT).
-        all_sub_indices = [*plan.copy_subtitle_indices, *plan.convert_subtitle_indices]
+        all_sub_indices = [] if strip_problem_tracks else [*plan.copy_subtitle_indices, *plan.convert_subtitle_indices]
+        if strip_problem_tracks:
+            cmd.append("-sn")
         for stream_idx in all_sub_indices:
             cmd.extend(["-map", f"0:{stream_idx}"])
 
@@ -103,10 +122,11 @@ class CommandBuilder:
         return cmd
 
     def _vaapi_video_args(self, plan: EncodePlan) -> list[str]:
-        # [NOTE] Builds VAAPI hardware upload, optional scale_vaapi downscale, and hevc_vaapi/h264_vaapi args.
+        # [NOTE] Auto-negotiates 10-bit p010 vs 8-bit nv12 based on GPU capabilities (#7).
         preset = plan.preset
-        va_fmt = "p010" if (preset.bit_depth == 10 and preset.video_codec == "hevc") else "nv12"
-        vf_chain = f"format={va_fmt},hwupload"
+        want_10bit = preset.bit_depth == 10 and preset.video_codec == "hevc" and self.vaapi_supports_10bit()
+        va_fmt = "p010" if want_10bit else "nv12"
+        vf_chain = f"format={va_fmt}|vaapi,hwupload"
         if plan.target_height is not None:
             vf_chain += f",scale_vaapi=w=-2:h={plan.target_height}"
 

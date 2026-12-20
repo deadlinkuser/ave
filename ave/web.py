@@ -323,10 +323,10 @@ def api_check_updates():
         remote_sha = str(data.get("sha", ""))[:7]
         msg = str((data.get("commit") or {}).get("message", "")).splitlines(); msg = (msg if msg else "")[:65]
         if not local_sha or local_sha == "unknown":
-            return JSONResponse({"ok": True, "message": f"Latest GitHub commit: {remote_sha} ({msg}). Run ./install.sh --upgrade"})
+            return JSONResponse({"ok": True, "message": f"Latest GitHub commit: {remote_sha} ({msg}). Run ./ave-install.sh --upgrade"})
         if local_sha.startswith(remote_sha) or remote_sha.startswith(local_sha):
             return JSONResponse({"ok": True, "message": f"Up to date ({local_sha})"})
-        return JSONResponse({"ok": True, "message": f"Update available: {local_sha} -> {remote_sha} ({msg}). Run ./install.sh --upgrade"})
+        return JSONResponse({"ok": True, "message": f"Update available: {local_sha} -> {remote_sha} ({msg}). Run ./ave-install.sh --upgrade"})
     except Exception as exc:
         return JSONResponse({"ok": False, "message": f"Check failed: {exc}"})
 
@@ -360,6 +360,8 @@ def api_update_settings(
     theme: str = Form("dark"),
     sidecar_mode: str = Form("leave"),
     auto_retry_failed: bool = Form(False),
+    retry_mode: str = Form("off"),
+    retry_max_count: int = Form(1),
 ) -> RedirectResponse:
     cfg = worker.config_mgr.load()
     cfg.enable_ram_scratch = enable_ram_scratch
@@ -368,7 +370,9 @@ def api_update_settings(
     cfg.theme = "light" if theme == "light" else "dark"
     if sidecar_mode in {"leave", "keep_media_dump_clutter", "dump_all"}:
         cfg.sidecar_mode = sidecar_mode
-    cfg.auto_retry_failed = auto_retry_failed
+    cfg.retry_mode = retry_mode if retry_mode in {"off", "loop", "count", "once_stop"} else ("once_stop" if auto_retry_failed else "off")
+    cfg.retry_max_count = max(1, min(10, retry_max_count))
+    cfg.auto_retry_failed = cfg.retry_mode != "off"
     worker.config_mgr.save(cfg)
     if cfg.sidecar_mode != "leave":
         worker.process_leftover_sidecars(mode=cfg.sidecar_mode)

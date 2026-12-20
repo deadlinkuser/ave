@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import threading
 import time
@@ -23,7 +24,9 @@ class BatchWorker:
         self.base_dir = Path(base_dir)
         self.watch_dir = self.base_dir / "watch"
         self.output_dir = self.base_dir / "output"
+        self.incomplete_dir = self.base_dir / "incomplete"
         self.config_dir = self.base_dir / "config"
+        self.incomplete_dir.mkdir(parents=True, exist_ok=True)
 
         self.config_mgr = ConfigManager(self.config_dir)
         self.preset_mgr = PresetManager(self.config_dir)
@@ -55,6 +58,7 @@ class BatchWorker:
         cfg = self.config_mgr.load()
         chosen_id = preset_id or cfg.default_preset_id
         self._batch_saved_bytes.clear()
+        self._once_stop_retried = False
         self.active_top_folder = self.find_partial_resume_folder()
         self.runner.start_new_batch(active_preset_id=chosen_id)
         self._wake_event.set()
@@ -154,29 +158,46 @@ class BatchWorker:
             parts = cand.relative_to(self.watch_dir).parts
             if len(parts) > 1:
                 top = next(iter(parts))
-                out_sub = self.output_dir / top
-                if out_sub.is_dir() and any(f.is_file() and not f.name.startswith(".") for f in out_sub.rglob("*")):
-                    return top
+                for base_check in (self.incomplete_dir, self.output_dir):
+                    out_sub = base_check / top
+                    if out_sub.is_dir() and any(f.is_file() and not f.name.startswith(".") for f in out_sub.rglob("*")):
+                        return top
         return None
+
+    def _get_retry_history(self) -> dict[str, int]:
+        hist_file = self.config_dir / "retry_history.json"
+        if not hist_file.is_file():
+            return {}
+        try:
+            raw = json.loads(hist_file.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                return {k: int(v.get("count", 0)) for k, v in raw.items() if isinstance(v, dict)}
+        except Exception:
+            pass
+        return {}
 
     def list_failed_items(self) -> list[dict[str, object]]:
         failed_dir = self.watch_dir / "_failed"
         items: list[dict[str, object]] = []
         if not failed_dir.is_dir():
             return items
+        cfg = self.config_mgr.load()
+        max_allowed = 10 if cfg.retry_mode == "loop" else (1 if cfg.retry_mode == "once_stop" else max(1, min(10, cfg.retry_max_count)))
+        hist = self._get_retry_history()
         for err_file in sorted(failed_dir.rglob("*.error.txt")):
             content = err_file.read_text(encoding="utf-8", errors="replace")
             video_path = err_file.with_name(err_file.name[:-len(".error.txt")])
-            retry_count = 0
+            rel_name = video_path.relative_to(failed_dir).as_posix()
+            retry_count = hist.get(rel_name, 0)
             for line in content.splitlines():
                 if line.startswith("Retry Count:"):
                     try:
-                        retry_count = int(line.split(":", 1)[1].strip())
+                        retry_count = max(retry_count, int(line.split(":", 1)[1].strip()))
                     except ValueError:
                         pass
-            is_hard_dead = ("AVE Pre-Encode Probe Failure" in content) or (retry_count >= 2) or (not video_path.is_file())
+            is_hard_dead = ("AVE Pre-Encode Probe Failure" in content) or (retry_count > max_allowed) or (not video_path.is_file())
             items.append({
-                "name": video_path.relative_to(failed_dir).as_posix(),
+                "name": rel_name,
                 "details": content,
                 "hard_dead": is_hard_dead,
                 "retry_count": retry_count,
@@ -233,16 +254,34 @@ class BatchWorker:
                 )
                 if next_file is None:
                     cfg = self.config_mgr.load()
-                    if cfg.auto_retry_failed:
-                        requeued, _ = self.retry_eligible_failed(max_prior_retries=0)
+                    mode = "once_stop" if (cfg.retry_mode == "off" and cfg.auto_retry_failed) else cfg.retry_mode
+                    if mode == "loop":
+                        requeued, _ = self.retry_eligible_failed(max_prior_retries=10)
                         if requeued > 0:
-                            self.runner.status.banner_message = f"Auto-retrying {requeued} transient failure(s) once before finishing batch."
+                            self.runner.status.banner_message = f"Auto-retrying {requeued} transient failure(s) (continuous)."
                             self.runner._save_status()
                             continue
+                    elif mode == "count":
+                        limit = max(1, min(10, cfg.retry_max_count))
+                        requeued, _ = self.retry_eligible_failed(max_prior_retries=limit)
+                        if requeued > 0:
+                            self.runner.status.banner_message = f"Auto-retrying {requeued} transient failure(s) (max {limit})."
+                            self.runner._save_status()
+                            continue
+                    elif mode == "once_stop":
+                        if not getattr(self, "_once_stop_retried", False):
+                            requeued, _ = self.retry_eligible_failed(max_prior_retries=1)
+                            if requeued > 0:
+                                self._once_stop_retried = True
+                                self.runner.status.banner_message = f"Retrying {requeued} transient failure(s) once before stopping."
+                                self.runner._save_status()
+                                continue
+                        self._once_stop_retried = False
                     self.active_top_folder = None
                     self.runner._stop_requested = False
                     self.runner._hard_stop_requested = False
                     self.scanner.cleanup_empty_folders()
+                    self._promote_completed_folders()
                     self._flush_batch_summaries()
                     self.runner.status.pending_count = 0
                     self.runner.status.state = EngineState.IDLE
@@ -272,6 +311,7 @@ class BatchWorker:
                         (plan.output_path.name, media.size_bytes, out_size)
                     )
                     self.process_leftover_sidecars()
+                    self._promote_completed_folders()
 
                 if self.runner.status.state in {EngineState.PAUSING, EngineState.STOPPED}:
                     self.runner._stop_requested = False
@@ -286,6 +326,27 @@ class BatchWorker:
                     time.sleep(min(30, max(0, cfg.thermal_cooldown_sec)))
                     if self.runner.status.state == EngineState.COOLDOWN:
                         self.runner.status.state = EngineState.RUNNING
+
+    def _promote_completed_folders(self) -> None:
+        # [NOTE] Moves finished folder sets from /data/incomplete -> /data/output once no videos remain in watch/<top>.
+        if not self.incomplete_dir.is_dir():
+            return
+        pending_tops = {
+            p.relative_to(self.watch_dir).parts[0]
+            for p in self.scanner.list_candidates()
+            if len(p.relative_to(self.watch_dir).parts) > 1
+        }
+        for staged_dir in list(self.incomplete_dir.iterdir()):
+            if not staged_dir.is_dir() or staged_dir.name in pending_tops:
+                continue
+            for src_file in list(staged_dir.rglob("*")):
+                if not src_file.is_file():
+                    continue
+                rel = src_file.relative_to(self.incomplete_dir)
+                dest = self.runner._unique_destination(self.output_dir / rel)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(src_file), str(dest))
+            shutil.rmtree(staged_dir, ignore_errors=True)
 
     def _quarantine_unreadable(self, bad_file: Path, preset: Preset, reason: str) -> None:
         rel = bad_file.relative_to(self.watch_dir)
@@ -310,8 +371,8 @@ class BatchWorker:
             return
 
         for folder, entries in self._batch_saved_bytes.items():
-            total_in = sum(e for e in entries)
-            total_out = sum(e for e in entries)
+            total_in = sum(e[1] for e in entries)
+            total_out = sum(e[2] for e in entries)
             saved_mb = max(0.0, (total_in - total_out) / (1024 * 1024))
             lines = [
                 f"AVE Batch Summary — {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",

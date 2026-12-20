@@ -68,7 +68,7 @@ class EncodeRunner:
                 self.status.state = EngineState.PAUSING
         self._save_status()
 
-    def execute_plan(self, plan: EncodePlan, force_cpu: bool = False) -> bool:
+    def execute_plan(self, plan: EncodePlan, force_cpu: bool = False, strip_problem_tracks: bool = False) -> bool:
         # [NOTE] Runs ffmpeg subprocess, parses -progress pipe:1 into status.json, and handles graceful/hard stops.
         plan.temp_part_path.parent.mkdir(parents=True, exist_ok=True)
         plan.output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -88,7 +88,7 @@ class EncodeRunner:
         if plan.action == JobAction.PASSTHROUGH:
             return self._run_direct_copy(plan)
 
-        cmd = self.builder.build_command(plan, force_cpu=force_cpu)
+        cmd = self.builder.build_command(plan, force_cpu=force_cpu, strip_problem_tracks=strip_problem_tracks)
         file_start_mono = time.monotonic()
         batch_sec_before_file = self.status.batch_encode_sec
         last_courtesy_check = 0.0
@@ -175,7 +175,7 @@ class EncodeRunner:
         if self._active_proc.stderr:
             stderr_output = self._active_proc.stderr.read().strip()
             if stderr_output:
-                stderr_tail = stderr_output.splitlines()[-5:]
+                stderr_tail = stderr_output.splitlines()[-25:]
         self._active_proc = None
 
         # [NOTE] Hard stop or external container SIGTERM/SIGINT: discard .part and leave source untouched.
@@ -196,8 +196,16 @@ class EncodeRunner:
 
         if returncode != 0 and not force_cpu and plan.preset.use_hw_accel and self.builder.vaapi_available():
             self._cleanup_part_file(plan.temp_part_path)
-            self.status.banner_message = f"VAAPI fallback to CPU for {plan.media.relative_path.name}"
-            return self.execute_plan(plan, force_cpu=True)
+            va_err = stderr_tail[-1] if stderr_tail else f"exit code {returncode}"
+            self.status.banner_message = f"VAAPI fallback to CPU for {plan.media.relative_path.name} ({va_err[:90]})"
+            return self.execute_plan(plan, force_cpu=True, strip_problem_tracks=strip_problem_tracks)
+
+        if returncode != 0 and not stalled_reason and not strip_problem_tracks and (
+            plan.copy_subtitle_indices or plan.convert_subtitle_indices or len(plan.selected_audio_indices) > 1
+        ):
+            self._cleanup_part_file(plan.temp_part_path)
+            self.status.banner_message = f"Retrying {plan.media.relative_path.name} without subtitle/extra audio tracks..."
+            return self.execute_plan(plan, force_cpu=force_cpu, strip_problem_tracks=True)
 
         if returncode != 0 or stalled_reason:
             self._cleanup_part_file(plan.temp_part_path)
@@ -239,6 +247,34 @@ class EncodeRunner:
 
         return True, "OK"
 
+    def _probe_stream_summary(self, source_path: Path) -> str:
+        cmd = [
+            "ffprobe", "-v", "error",
+            "-show_entries", "stream=index,codec_type,codec_name,profile,pix_fmt,channels,sample_rate:stream_tags=language,title",
+            "-of", "default=noprint_wrappers=1", str(source_path),
+        ]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=15)
+            return (proc.stdout or proc.stderr or "").strip() or "(No stream metadata)"
+        except Exception as exc:
+            return f"(ffprobe diagnostic failed: {exc})"
+
+    def _record_retry_attempt(self, rel_key: str) -> int:
+        hist_file = self.config_dir / "retry_history.json"
+        now_ts = time.time()
+        try:
+            data = json.loads(hist_file.read_text(encoding="utf-8")) if hist_file.exists() else {}
+            data = data if isinstance(data, dict) else {}
+        except Exception:
+            data = {}
+        data = {k: v for k, v in data.items() if isinstance(v, dict) and (now_ts - float(v.get("ts", 0))) < 604800}
+        new_count = int(data.get(rel_key, {}).get("count", 0)) + 1
+        data[rel_key] = {"count": new_count, "ts": now_ts}
+        tmp = self.config_dir / "retry_history.json.tmp"
+        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        os.replace(str(tmp), str(hist_file))
+        return new_count
+
     def finalize_job(self, plan: EncodePlan, passed: bool, error_reason: str = "") -> None:
         # [NOTE] Moves temp .part file to final output and routes source to /watch/_originals or /watch/_failed.
         if passed:
@@ -256,14 +292,17 @@ class EncodeRunner:
             if plan.media.source_path.exists():
                 shutil.move(str(plan.media.source_path), str(dest_failed))
 
-            # [NOTE] Write plain-English error report alongside the quarantined source file.
+            rel_key = plan.media.relative_path.as_posix()
+            attempt_num = self._record_retry_attempt(rel_key)
+            stream_dump = self._probe_stream_summary(dest_failed) if dest_failed.is_file() else "(Source missing)"
             report_path = dest_failed.with_suffix(dest_failed.suffix + ".error.txt")
             report_text = (
                 f"AVE Encode Failure Report\n"
                 f"Timestamp: {datetime.now().isoformat(timespec='seconds')}\n"
-                f"Source File: {plan.media.relative_path}\n"
+                f"Source File: {rel_key}\n"
+                f"Retry Count: {attempt_num}\n"
                 f"Preset: {plan.preset.name} ({plan.preset.id})\n"
-                f"Reason: {error_reason}\n"
+                f"Reason: {error_reason}\n\n--- Stream Inspection (ffprobe) ---\n{stream_dump}\n"
             )
             report_path.write_text(report_text, encoding="utf-8")
             self.status.failed_count += 1

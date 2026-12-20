@@ -21,7 +21,9 @@ class AppConfig:
     write_batch_summaries: bool = True     # Opt-out default per v1.0 spec
     theme: str = "dark"                    # "dark" or "light"
     sidecar_mode: str = "leave"            # "leave", "keep_media_dump_clutter", or "dump_all"
-    auto_retry_failed: bool = False        # Auto-retry transient failures once on queue complete
+    auto_retry_failed: bool = False        # Legacy flag
+    retry_mode: str = "off"                # "off", "loop", "count", or "once_stop"
+    retry_max_count: int = 1               # 1-10 retries when retry_mode == "count"
 
 
 class ConfigManager:

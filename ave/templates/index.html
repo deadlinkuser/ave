@@ -30,6 +30,14 @@
           newPanel.querySelectorAll(".scroll-box").forEach((el, idx) => {
             if (scrollPositions[idx] !== undefined) el.scrollTop = scrollPositions[idx];
           });
+          const hdrBtn = document.getElementById("clear-originals-header-btn");
+          if (hdrBtn && newPanel.dataset.reclaimable !== undefined) {
+            hdrBtn.textContent = `Clear Originals (${newPanel.dataset.reclaimable} GB)`;
+            const busy = newPanel.dataset.state !== "idle" && newPanel.dataset.state !== "stopped";
+            hdrBtn.disabled = busy;
+            hdrBtn.style.opacity = busy ? "0.45" : "1";
+            hdrBtn.style.cursor = busy ? "not-allowed" : "pointer";
+          }
         }
       } catch (e) {}
     }, 1000);
@@ -76,13 +84,17 @@
     .scroll-wrap { display: flex; gap: 0.35rem; align-items: stretch; }
     .scroll-btns { display: flex; flex-direction: column; justify-content: space-between; gap: 0.35rem; }
     .scroll-btns button { padding: 0.35rem 0.5rem; flex: 1; }
-    body.sb-wide .scroll-box { scrollbar-width: auto; }
-    body.sb-wide .scroll-box::-webkit-scrollbar { width: 16px; }
-    body.sb-wide .scroll-box::-webkit-scrollbar-thumb { background: #475569; border-radius: 6px; border: 2px solid var(--bg); }
-    body.sb-thin .scroll-box { scrollbar-width: thin; }
+    .scroll-box { scrollbar-width: auto; }
+    .scroll-box::-webkit-scrollbar { width: 16px; }
+    .scroll-box::-webkit-scrollbar-thumb { background: #475569; border-radius: 6px; border: 2px solid var(--bg); }
+    details.card > summary { cursor: pointer; font-weight: 700; font-size: 1.15rem; list-style: none; display: flex; justify-content: space-between; align-items: center; }
+    details.card > summary::-webkit-details-marker { display: none; }
+    details.card > summary::after { content: "▾"; font-size: 0.95rem; color: var(--muted); }
+    details.card[open] > summary::after { content: "▴"; }
+    details.card[open] > summary { margin-bottom: 0.85rem; }
   </style>
 </head>
-<body id="app-body" class="sb-wide">
+<body id="app-body">
   <div class="container">
     <header>
       <div>
@@ -94,19 +106,20 @@
         <input type="hidden" name="thermal_cooldown_sec" value="{{ cfg.thermal_cooldown_sec }}">
         <input type="hidden" name="write_batch_summaries" value="{{ 'true' if cfg.write_batch_summaries else '' }}">
         <input type="hidden" name="sidecar_mode" value="{{ cfg.sidecar_mode }}">
-        <input type="hidden" name="auto_retry_failed" value="{{ 'true' if cfg.auto_retry_failed else '' }}">
+        <input type="hidden" name="retry_mode" value="{{ cfg.retry_mode }}">
+        <input type="hidden" name="retry_max_count" value="{{ cfg.retry_max_count }}">
         <input type="hidden" name="theme" value="{{ 'light' if cfg.theme == 'dark' else 'dark' }}">
         <button type="submit">{{ 'Light Mode' if cfg.theme == 'dark' else 'Dark Mode' }}</button>
       </form>
-      <div style="display:flex; gap:0.5rem; align-items:center;"><button type="button" id="sb-toggle" onclick="toggleScrollbar()">Scrollbar: Wide</button><button type="button" onclick="checkUpdates()">Check for Updates</button>{% if auth_enabled %}<form method="post" action="/logout" style="margin:0;"><button type="submit">Lock</button></form>{% endif %}<a id="open-avf-btn" href="http://127.0.0.1:8489" style="background:#334155; color:#e2e8f0; padding:0.45rem 0.85rem; border-radius:6px; text-decoration:none; font-size:0.85rem; font-weight:600;">Open AVF</a></div>
+      <div style="display:flex; gap:0.5rem; align-items:center;"><form method="post" action="/api/originals/clear" onsubmit="return confirm('Permanently delete all archived source files in watch/_originals?')" style="margin:0;"><button type="submit" id="clear-originals-header-btn" class="btn-danger" {% if status.state.value not in ["idle", "stopped"] %}disabled style="opacity:0.45; cursor:not-allowed;"{% endif %}>Clear Originals ({{ reclaimable_gb }} GB)</button></form><button type="button" onclick="checkUpdates()">Check for Updates</button>{% if auth_enabled %}<form method="post" action="/logout" style="margin:0;"><button type="submit">Lock</button></form>{% endif %}<a id="open-avf-btn" href="http://127.0.0.1:8489" style="background:#334155; color:#e2e8f0; padding:0.45rem 0.85rem; border-radius:6px; text-decoration:none; font-size:0.85rem; font-weight:600;">Open AVF</a></div>
     </header>
 
     {% include "partials/live.html" %}
 
 
-    <div class="card">
+    <details class="card" id="sec-presets" open>
+      <summary><span>Encoding Presets</span></summary>
       <div class="row-between" style="margin-bottom:0.75rem;">
-        <h3 style="margin:0;">Encoding Presets</h3>
         <div class="row-between">
           <a href="/api/presets/export" class="btn">Export Presets (.json)</a>
           <form method="post" action="/api/presets/import" enctype="multipart/form-data" style="display:inline-flex; gap:0.4rem;">
@@ -240,10 +253,10 @@
           <button type="submit" class="btn-primary">Save Custom Preset</button>
         </div>
       </form>
-    </div>
+    </details>
 
-    <div class="card">
-      <h3 style="margin-top:0;">Engine & Safety Settings</h3>
+    <details class="card" id="sec-engine" open>
+      <summary><span>Engine &amp; Safety Settings</span></summary>
       <form method="post" action="/api/settings" class="row-between">
         <input type="hidden" name="theme" value="{{ cfg.theme }}">
         <label title="Uses /dev/shm only when free_shm > (source * 1.5) + 2 GB"><input type="checkbox" name="enable_ram_scratch" value="true" {{ 'checked' if cfg.enable_ram_scratch else '' }} style="width:auto;"> Smart RAM Scratch (/dev/shm)</label>
@@ -256,19 +269,27 @@
             <option value="dump_all" {{ 'selected' if cfg.sidecar_mode == 'dump_all' else '' }}>Dump All Clutter &amp; Remove Folder</option>
           </select>
         </label>
-        <label title="Automatically retries transient failures once when main queue empties (skips hard-dead files)"><input type="checkbox" name="auto_retry_failed" value="true" {{ 'checked' if cfg.auto_retry_failed else '' }} style="width:auto;"> Auto-Retry Transient Fails Once</label>
+        <label title="Controls how transient encode failures are retried">Transient Failure Retry:
+          <select name="retry_mode" id="retry-mode-sel" onchange="toggleRetryCount()" style="width:auto;">
+            <option value="off" {{ 'selected' if cfg.retry_mode == 'off' and not cfg.auto_retry_failed else '' }}>Off (Quarantine Immediately)</option>
+            <option value="once_stop" {{ 'selected' if cfg.retry_mode == 'once_stop' or (cfg.retry_mode == 'off' and cfg.auto_retry_failed) else '' }}>Retry Once &amp; Hard Stop</option>
+            <option value="count" {{ 'selected' if cfg.retry_mode == 'count' else '' }}>Retry N Times (1–10)</option>
+            <option value="loop" {{ 'selected' if cfg.retry_mode == 'loop' else '' }}>Continuous Retry Loop</option>
+          </select>
+        </label>
+        <label id="retry-count-wrap" style="display:none;">Max Retries (1–10): <input type="number" name="retry_max_count" value="{{ cfg.retry_max_count }}" min="1" max="10" style="width:65px;"></label>
         <button type="submit">Save Settings</button>
       </form>
-    </div>
-    <div class="card">
-      <h3 style="margin-top:0;">Login Security (Username &amp; Password) — {{ "Enabled (" + auth_user + ")" if auth_enabled else "Disabled (Open)" }}</h3>
+    </details>
+    <details class="card" id="sec-login" open>
+      <summary><span>Login Security (Username &amp; Password) — {{ "Enabled (" + auth_user + ")" if auth_enabled else "Disabled (Open)" }}</span></summary>
       <form method="post" action="/api/auth/update" class="row-between">
         {% if auth_enabled %}<label>Current Password <input type="password" name="current_pw" required></label>{% endif %}
         <label>Username <input type="text" name="new_user" value="{{ auth_user }}" required></label>
         <label>New Password (leave blank to disable) <input type="password" name="new_pw" placeholder="Optional"></label>
         <button type="submit">Save Login Settings</button>
       </form>
-    </div>
+    </details>
   </div>
 
   <dialog id="stop-modal">
@@ -288,9 +309,16 @@
   </dialog>
   <script>const avfBtn = document.getElementById("open-avf-btn"); if (avfBtn) avfBtn.href = `${window.location.protocol}//${window.location.hostname}:8489`;
     function stepScroll(id, d) { const el = document.getElementById(id); if (el) el.scrollBy({ top: d, behavior: "smooth" }); }
-    function applySb(m) { document.body.className = m === "thin" ? "sb-thin" : "sb-wide"; const b = document.getElementById("sb-toggle"); if (b) b.textContent = m === "thin" ? "Scrollbar: Thin" : "Scrollbar: Wide"; }
-    function toggleScrollbar() { const n = localStorage.getItem("ave_sb") === "thin" ? "wide" : "thin"; localStorage.setItem("ave_sb", n); applySb(n); }
-    applySb(localStorage.getItem("ave_sb") || "wide");
+    function toggleRetryCount() { const s = document.getElementById("retry-mode-sel"); const w = document.getElementById("retry-count-wrap"); if (s && w) w.style.display = s.value === "count" ? "inline-block" : "none"; }
+    toggleRetryCount();
+    ["sec-presets", "sec-engine", "sec-login"].forEach(id => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const saved = localStorage.getItem("ave_" + id);
+      if (saved === "closed") el.removeAttribute("open");
+      else if (saved === "open") el.setAttribute("open", "");
+      el.addEventListener("toggle", () => localStorage.setItem("ave_" + id, el.open ? "open" : "closed"));
+    });
     async function checkUpdates() { try { const r = await fetch("/api/check-updates"); const d = await r.json(); alert(d.message || "Done"); } catch (e) { alert("Update check failed"); } }</script>
 </body>
 </html>

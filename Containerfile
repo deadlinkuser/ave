@@ -5,7 +5,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     AVE_DATA_DIR=/data \
     AVE_PORT=8488
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     ffmpeg \
     util-linux \
     procps \
@@ -13,6 +13,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     mesa-va-drivers \
     intel-media-va-driver \
     && rm -rf /var/lib/apt/lists/*
+
 
 WORKDIR /app
 COPY requirements.txt .

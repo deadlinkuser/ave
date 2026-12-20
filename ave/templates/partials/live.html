@@ -1,4 +1,4 @@
-<div id="live-panel" data-state="{{ status.state.value }}">
+<div id="live-panel" data-state="{{ status.state.value }}" data-reclaimable="{{ reclaimable_gb }}">
   {% if leftover_folders %}
   <div class="banner" style="background:#1e3a8a; border:1px solid #3b82f6;">
     <span><strong>Finished folder(s) in watch/ holding only non-video files:</strong> {{ leftover_folders | join(", ") }}</span>
@@ -23,9 +23,6 @@
       <div class="stat"><span class="label">RAM</span><strong>{{ telemetry.ram }}</strong></div>
       <div class="stat"><span class="label">Storage</span><strong>{{ telemetry.disk_free }}</strong></div>
     </div>
-    <form method="post" action="/api/originals/clear" onsubmit="return confirm('Permanently delete all archived source files in watch/_originals?')" style="flex-shrink:0;">
-      <button type="submit" class="btn-danger" {% if status.state.value not in ["idle", "stopped"] %}disabled style="opacity:0.45; cursor:not-allowed;"{% endif %}>Clear Originals ({{ reclaimable_gb }} GB)</button>
-    </form>
   </div>
 
   <div class="card">
