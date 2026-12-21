@@ -152,7 +152,7 @@ class EncodeRunner:
                         last_progress_mono = now
                 except Exception:
                     pass
-            cold_vaapi = (use_vaapi and self.status.frames_done == 0)
+            cold_vaapi = (not force_cpu and plan.preset.use_hw_accel and self.builder.vaapi_available() and plan.preset.video_codec in {"hevc", "h264"} and self.status.frames_done == 0)
             base_limit = 120.0 if cold_vaapi else BASE_STALL_SEC
             limit_sec = base_limit * (2.0 if self.status.system_throttled else 1.0)
             if now - last_progress_mono >= limit_sec and self._active_proc.poll() is None:
