@@ -146,7 +146,7 @@ class EncodeRunner:
             if self._active_proc.poll() is None:
                 try:
                     stat_fields = Path(f"/proc/{self._active_proc.pid}/stat").read_text().rsplit(")", 1)[-1].split()
-                    cur_ticks = int(stat_fields) + int(stat_fields)
+                    cur_ticks = int(stat_fields[11]) + int(stat_fields[12])
                     if cur_ticks > last_cpu_ticks:
                         last_cpu_ticks = cur_ticks
                         last_progress_mono = now
