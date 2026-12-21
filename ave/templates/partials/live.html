@@ -75,7 +75,7 @@
           <li>
             <strong>{{ err.name }}</strong>
             {% if err.hard_dead %}<span class="badge" style="background:#7f1d1d; color:#fecaca;">Hard Dead (Excluded)</span>{% endif %}
-            <a href="{{ err.github_url }}" target="_blank" rel="noopener">Report Issue</a>
+            <button type="button" style="font-size:0.75rem; padding:2px 8px; margin-left:0.4rem;" onclick="const pre=this.closest('li').querySelector('pre.err-box'); navigator.clipboard.writeText(pre ? pre.innerText : '').then(()=>{const b=this; b.textContent='Copied!'; setTimeout(()=>{b.textContent='Copy Report';}, 2000);});">Copy Report</button> <a href="{{ err.github_url }}" target="_blank" rel="noopener" style="margin-left:0.4rem;">Report Issue</a>
             <pre class="err-box">{{ err.details }}</pre>
           </li>
           {% endfor %}
