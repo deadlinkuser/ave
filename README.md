@@ -68,7 +68,7 @@ When enabled under **Engine & Safety Settings**, AVE checks available Linux shar
 ## Reporting Issues
 
 If a video fails to encode or gets quarantined under `_failed`:
-* Click **Copy Report** next to the file in the Web UI (copies the exact preset, `ffprobe` stream details, and `ffmpeg` error log to your clipboard) and paste it into a [GitHub Issue](https://github.com), or click **Report Issue** directly.
+* Click **Copy Report** next to the file in the Web UI (copies the exact preset, `ffprobe` stream details, and `ffmpeg` error log to your clipboard) and paste it into a [GitHub Issue](https://github.com), click **Report Issue** directly, or click **Email Report** (which pre-fills an email to **`deadlinkuser@proton.me`** for users without a GitHub account).
 
 ## Companion Projects
 
