@@ -152,7 +152,9 @@ class EncodeRunner:
                         last_progress_mono = now
                 except Exception:
                     pass
-            limit_sec = BASE_STALL_SEC * (2.0 if self.status.system_throttled else 1.0)
+            cold_vaapi = (use_vaapi and self.status.frames_done == 0)
+            base_limit = 120.0 if cold_vaapi else BASE_STALL_SEC
+            limit_sec = base_limit * (2.0 if self.status.system_throttled else 1.0)
             if now - last_progress_mono >= limit_sec and self._active_proc.poll() is None:
                 stalled_reason = f"FFmpeg frozen with zero CPU/frame progress for {int(limit_sec)}s (cold hang/deadlock)"
                 try:
