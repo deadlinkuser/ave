@@ -321,11 +321,44 @@ class BatchWorker:
                     break
 
                 if cfg.thermal_cooldown_sec > 0 and self.scanner.list_candidates():
-                    self.runner.status.state = EngineState.COOLDOWN
-                    self.runner._save_status()
-                    time.sleep(min(30, max(0, cfg.thermal_cooldown_sec)))
-                    if self.runner.status.state == EngineState.COOLDOWN:
-                        self.runner.status.state = EngineState.RUNNING
+                    max_wait = min(120, max(0, cfg.thermal_cooldown_sec))
+                    trig_c = max(0, min(105, int(getattr(cfg, "thermal_trigger_temp_c", 0) or 0)))
+                    cur_c = self._read_cpu_temp_c()
+                    should_cool = (trig_c == 0) or (cur_c is not None and cur_c >= trig_c)
+                    if should_cool and max_wait > 0:
+                        self.runner.status.state = EngineState.COOLDOWN
+                        if trig_c > 0 and cur_c is not None:
+                            self.runner.status.banner_message = f"Thermal cooldown: CPU at {cur_c:.0f}°C (target ≤ {trig_c - 10}°C, max {max_wait}s)"
+                        self.runner._save_status()
+                        deadline = time.monotonic() + max_wait
+                        while time.monotonic() < deadline and self.runner.status.state == EngineState.COOLDOWN:
+                            if self.runner._stop_requested or self.runner._hard_stop_requested:
+                                break
+                            if trig_c > 0:
+                                now_c = self._read_cpu_temp_c()
+                                if now_c is not None and now_c <= (trig_c - 10):
+                                    break
+                            time.sleep(1.0)
+                        if self.runner.status.state == EngineState.COOLDOWN:
+                            self.runner.status.state = EngineState.RUNNING
+
+    @staticmethod
+    def _read_cpu_temp_c() -> float | None:
+        # [NOTE] Reads highest CPU package/zone temperature in °C from sysfs thermal_zone or hwmon.
+        readings: list[float] = []
+        for pattern in ("/sys/class/thermal/thermal_zone*/temp", "/sys/class/hwmon/hwmon*/temp*_input"):
+            base, glob_pat = pattern.rsplit("/", 1)
+            p = Path(base)
+            if not p.exists():
+                continue
+            for tf in p.glob(glob_pat):
+                try:
+                    mc = int(tf.read_text().strip())
+                    if 1000 < mc < 130000:
+                        readings.append(mc / 1000.0)
+                except Exception:
+                    continue
+        return max(readings) if readings else None
 
     def _promote_completed_folders(self) -> None:
         # [NOTE] Moves finished folder sets from /data/incomplete -> /data/output once no videos remain in watch/<top>.

@@ -368,6 +368,7 @@ def api_clean_sidecars() -> RedirectResponse:
 def api_update_settings(
     enable_ram_scratch: bool = Form(False),
     thermal_cooldown_sec: int = Form(0),
+    thermal_trigger_temp_c: int = Form(0),
     write_batch_summaries: bool = Form(False),
     theme: str = Form("dark"),
     sidecar_mode: str = Form("leave"),
@@ -377,7 +378,8 @@ def api_update_settings(
 ) -> RedirectResponse:
     cfg = worker.config_mgr.load()
     cfg.enable_ram_scratch = enable_ram_scratch
-    cfg.thermal_cooldown_sec = max(0, min(30, thermal_cooldown_sec))
+    cfg.thermal_cooldown_sec = max(0, min(120, thermal_cooldown_sec))
+    cfg.thermal_trigger_temp_c = 0 if thermal_trigger_temp_c <= 0 else max(50, min(100, thermal_trigger_temp_c))
     cfg.write_batch_summaries = write_batch_summaries
     cfg.theme = "light" if theme == "light" else "dark"
     if sidecar_mode in {"leave", "keep_media_dump_clutter", "dump_all"}:

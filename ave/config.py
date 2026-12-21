@@ -17,7 +17,8 @@ class AppConfig:
     config_version: int = CONFIG_VERSION
     default_preset_id: str = "builtin_hevc_balanced"
     enable_ram_scratch: bool = False
-    thermal_cooldown_sec: int = 0          # 0–30 second pause between files
+    thermal_cooldown_sec: int = 0          # 0–120 second max pause between files
+    thermal_trigger_temp_c: int = 0        # 0 = pause after every file; 50–100 = pause only when CPU >= temp (°C)
     write_batch_summaries: bool = True     # Opt-out default per v1.0 spec
     theme: str = "dark"                    # "dark" or "light"
     sidecar_mode: str = "leave"            # "leave", "keep_media_dump_clutter", or "dump_all"
