@@ -149,6 +149,14 @@ USVC
         ;;
 
     --install|*)
+        if [[ -f "$QUADLET_FILE" || -d "$DATA_DIR/config" ]]; then
+            echo "[AVE] Existing installation detected at $DATA_DIR."
+            read -r -p "Switch to --upgrade to back up config and preserve your settings? (Y/n): " USE_UPG
+            if [[ "${USE_UPG,,}" != "n" && "${USE_UPG,,}" != "no" ]]; then
+                exec "$0" --upgrade
+            fi
+            backup_config
+        fi
         RUNTIME="$(detect_runtime)"
         echo "=========================================="
         echo "  AVE — Automatic Video Encoder Installer "
