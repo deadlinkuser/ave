@@ -64,6 +64,12 @@ When enabled under **Engine & Safety Settings**, AVE checks available Linux shar
 * **On the host computer:** Open **`http://127.0.0.1:8488`** in your browser.
 * **From other devices on your LAN:** During setup, answer **`y`** when prompted **`Allow access from other devices on your LAN? (y/N)`** (and optionally set a Web GUI username/password, or configure it anytime under **Login Security**), then open **`http://<your-host-lan-ip>:8488`**.
 
+
+## Reporting Issues
+
+If a video fails to encode or gets quarantined under `_failed`:
+* Click **Copy Report** next to the file in the Web UI (copies the exact preset, `ffprobe` stream details, and `ffmpeg` error log to your clipboard) and paste it into a [GitHub Issue](https://github.com), or click **Report Issue** directly.
+
 ## Companion Projects
 
 * **[AVF — Automatic Video Finder](https://github.com/deadlinkuser/avf):** Read-only media library scanner that finds oversized or legacy-codec folders and queues them directly into AVE.
