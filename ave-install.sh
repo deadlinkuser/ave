@@ -9,7 +9,7 @@ IMAGE_REF="${AVE_IMAGE:-ghcr.io/deadlinkuser/ave:latest}"
 DATA_DIR="${AVE_DATA_DIR:-$HOME/containers/ave}"
 BACKUP_DIR="${AVE_BACKUP_DIR:-$HOME/backups/ave}"
 QUADLET_FILE="$HOME/.config/containers/systemd/ave.container"
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-.}")" && pwd)"
 
 # Auto-save standalone script to ~/ave-install.sh when invoked via bash -c "$(curl ...)"
 if [[ ! -f "${BASH_SOURCE[0]:-}" && ! -f "$HOME/ave-install.sh" ]]; then
@@ -153,7 +153,7 @@ USVC
             echo "[AVE] Existing installation detected at $DATA_DIR."
             read -r -p "Switch to --upgrade to back up config and preserve your settings? (Y/n): " USE_UPG
             if [[ "${USE_UPG,,}" != "n" && "${USE_UPG,,}" != "no" ]]; then
-                exec "$0" --upgrade
+                exec "${BASH_SOURCE[0]:-$HOME/ave-install.sh}" --upgrade
             fi
             backup_config
         fi
