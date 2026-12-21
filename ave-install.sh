@@ -261,11 +261,18 @@ USVC
             "$RUNTIME" run "${RUN_ARGS[@]}" "$IMAGE_REF" >/dev/null
         fi
 
+        LAN_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
         echo ""
         echo "=========================================="
         echo "  AVE is ready!                           "
-        echo "  Web GUI: http://127.0.0.1:$WEB_PORT (use http://, not https://)"
-        echo "  Watch folder: $DATA_DIR/watch           "
+        echo "  This computer: http://127.0.0.1:$WEB_PORT"
+        if [[ "$BIND_IP" == "0.0.0.0" && -n "$LAN_IP" ]]; then
+            echo "  LAN devices:   http://$LAN_IP:$WEB_PORT"
+        else
+            echo "  LAN access:    Disabled (localhost only — re-run installer and answer 'y' to enable)"
+        fi
+        echo "  Watch folder:  $DATA_DIR/watch          "
+        echo "  (Use http://, not https://)             "
         echo "=========================================="
         ;;
 esac

@@ -58,6 +58,12 @@ When enabled under **Engine & Safety Settings**, AVE checks available Linux shar
 - **Automatic Disk Fallback:** If a large 4K movie exceeds safe RAM headroom, AVE automatically falls back to standard disk scratch (`output/*.part`) so it never triggers an out-of-memory kill.
 - **Why Use It:** Eliminates temporary `.part` write wear on SSDs and keeps temporary encode blocks out of ZFS snapshots.
 
+
+## Accessing AVE
+
+* **On the host computer:** Open **`http://127.0.0.1:8488`** in your browser.
+* **From other devices on your LAN:** During setup, answer **`y`** when prompted **`Allow access from other devices on your LAN? (y/N)`** (and optionally set a Web GUI username/password, or configure it anytime under **Login Security**), then open **`http://<your-host-lan-ip>:8488`**.
+
 ## Companion Projects
 
 * **[AVF — Automatic Video Finder](https://github.com/deadlinkuser/avf):** Read-only media library scanner that finds oversized or legacy-codec folders and queues them directly into AVE.
