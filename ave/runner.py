@@ -200,7 +200,7 @@ class EncodeRunner:
             self.status.banner_message = f"VAAPI fallback to CPU for {plan.media.relative_path.name} ({va_err[:90]})"
             return self.execute_plan(plan, force_cpu=True, strip_problem_tracks=strip_problem_tracks)
 
-        if returncode != 0 and not stalled_reason and not strip_problem_tracks and (
+        if (returncode != 0 or stalled_reason) and not strip_problem_tracks and (
             plan.copy_subtitle_indices or plan.convert_subtitle_indices or len(plan.selected_audio_indices) > 1
         ):
             self._cleanup_part_file(plan.temp_part_path)

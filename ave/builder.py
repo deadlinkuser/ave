@@ -72,7 +72,7 @@ class CommandBuilder:
         ])
 
         # [NOTE] Map primary video stream (first non-attached video stream).
-        primary_video = next(s for s in plan.media.streams if s.codec_type == "video")
+        primary_video = next((s for s in plan.media.streams if s.codec_type == "video" and s.codec_name not in {"mjpeg", "png", "webp"}), next(s for s in plan.media.streams if s.codec_type == "video"))
         cmd.extend(["-map", f"0:{primary_video.index}"])
 
         # [NOTE] On corrupt-track retry (#8), keep only primary audio and strip all subtitles/secondary streams.
