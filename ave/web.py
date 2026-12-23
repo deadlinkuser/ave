@@ -54,7 +54,7 @@ async def session_auth_guard(request: Request, call_next):
     return RedirectResponse(url="/login", status_code=303)
 
 
-app.add_middleware(SessionMiddleware, secret_key=secrets.token_hex(32), max_age=86400 * 7)
+app.add_middleware(SessionMiddleware, secret_key=secrets.token_hex(32), max_age=86400 * 7, same_site="strict")
 
 
 def format_hhmmss(total_seconds: int) -> str:
@@ -321,7 +321,7 @@ def api_check_updates():
         with urllib.request.urlopen(req, timeout=8) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         remote_sha = str(data.get("sha", ""))[:7]
-        msg = str((data.get("commit") or {}).get("message", "")).splitlines(); msg = (msg if msg else "")[:65]
+        lines = str((data.get("commit") or {}).get("message", "")).splitlines(); msg = (lines[0] if lines else "")[:65]
         can_1click = (BASE_DIR / "config" / ".systemd_upgrade_ready").is_file()
         if not local_sha or local_sha == "unknown":
             return JSONResponse({"ok": True, "update_available": True, "can_1click": can_1click, "message": f"Latest GitHub commit: {remote_sha} ({msg})."})

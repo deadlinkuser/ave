@@ -3,7 +3,6 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<rect width='64' height='64' rx='14' fill='%233b82f6'/><rect x='10' y='14' width='44' height='36' rx='5' fill='none' stroke='%23ffffff' stroke-width='4'/><polygon points='27,23 27,41 43,32' fill='%23ffffff'/></svg>">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%230072B2'/><rect x='10' y='14' width='44' height='36' rx='5' fill='none' stroke='%23ffffff' stroke-width='4'/><polygon points='27,23 27,41 43,32' fill='%23ffffff'/></svg>">
   <title>AVE — Automatic Video Encoder</title>
   <script>
@@ -63,7 +62,13 @@
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 1rem; margin-bottom: 1rem; }
     .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1rem; }
     .row-between { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
-    button, .btn { cursor: pointer; border: 1px solid var(--border); background: var(--card); color: var(--text); padding: 0.45rem 0.85rem; border-radius: 6px; font-size: 0.875rem; text-decoration: none; }
+    button, .btn { min-height: 44px; cursor: pointer; border: 1px solid var(--border); background: var(--card); color: var(--text); padding: 0.5rem 0.9rem; border-radius: 6px; font-size: 0.9rem; font-weight: 600; text-decoration: none; display: inline-flex; align-items: center; gap: 0.4rem; }
+    button:disabled { opacity: 0.72; color: #f8fafc !important; cursor: not-allowed; }
+    .drawer-bg { display:none; position:fixed; inset:0; background:rgba(2,6,23,.72); z-index:90; }
+    .drawer-bg.open { display:block; }
+    .drawer { position:fixed; top:0; right:-390px; width:min(370px,92vw); height:100vh; background:var(--card); border-left:1px solid var(--border); padding:1.1rem; overflow-y:auto; z-index:100; transition:right .2s ease; display:flex; flex-direction:column; gap:0.9rem; }
+    .drawer.open { right:0; }
+    .drawer-box { background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:0.85rem; display:flex; flex-direction:column; gap:0.6rem; }
     .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
     .btn-warn { background: var(--warn); border-color: var(--warn); color: #000; font-weight: 600; }
     .btn-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
@@ -98,11 +103,194 @@
 </head>
 <body id="app-body">
   <div class="container">
-    <header>
+    <header style="flex-wrap:wrap; gap:0.75rem;">
       <div>
         <h2 style="margin:0;">AVE — Automatic Video Encoder</h2>
         <span class="muted">Predictable watch &rarr; output transcoding</span>
       </div>
+      <div style="display:flex; gap:0.6rem; align-items:center; flex-wrap:wrap;">
+        <form method="post" action="/api/originals/clear" onsubmit="return confirm('Permanently delete all archived source files in watch/_originals?')" style="margin:0;"><button type="submit" id="clear-originals-header-btn" class="btn-danger" title="Permanently delete archived original videos to free up disk space" {% if status.state.value not in ["idle", "stopped"] %}disabled{% endif %}>Clear Originals ({{ reclaimable_gb }} GB)</button></form>
+        <a href="#" onclick="openSuiteApp(event,'aid')" class="btn" style="background:#334155; color:#f8fafc;" title="Return to your All Inclusive Dashboard (AID)">🏠 Hub (AID)</a>
+        <a id="open-avf-btn" href="#" onclick="openSuiteApp(event,'avf')" class="btn" style="background:#334155; color:#f8fafc;" title="Open Automatic Video Finder (AVF)">Open AVF</a>
+        <button type="button" id="menuBtn" class="btn-primary" aria-expanded="false" aria-controls="aveDrawer" onclick="toggleMenu(true)" title="Open settings, how-to guide, updates, and security options">☰ Menu</button>
+      </div>
+    </header>
+
+    {% include "partials/live.html" %}
+
+
+
+  </div>
+
+  <dialog id="stop-modal">
+    <h3 style="margin-top:0;">Stop or Pause Queue</h3>
+    <p class="muted">Choose how AVE should stop the active batch:</p>
+    <div style="display:flex; flex-direction:column; gap:0.5rem;">
+      <form method="post" action="/api/stop" onsubmit="document.getElementById('stop-modal').close()">
+        <input type="hidden" name="mode" value="graceful">
+        <button type="submit" class="btn-warn" style="width:100%;">Stop After Current File (Recommended)</button>
+      </form>
+      <form method="post" action="/api/stop" onsubmit="document.getElementById('stop-modal').close()">
+        <input type="hidden" name="mode" value="hard">
+        <button type="submit" class="btn-danger" style="width:100%;">Hard Stop Now (Clean .part, Keep Source)</button>
+      </form>
+      <button type="button" onclick="document.getElementById('stop-modal').close()">Cancel</button>
+    </div>
+  </dialog>
+  <dialog id="update-modal">
+    <h3 style="margin-top:0;">AVE Software Update</h3>
+    <p id="update-msg" class="muted">Checking for updates...</p>
+    <div id="update-cli-box" style="display:none; margin-bottom:0.85rem;">
+      <div class="muted" style="margin-bottom:0.35rem;">Run this command in your terminal to upgrade:</div>
+      <div style="display:flex; gap:0.4rem;">
+        <input type="text" id="update-cli-cmd" value="~/ave-install.sh --upgrade" readonly class="mono">
+        <button type="button" onclick="navigator.clipboard?.writeText('~/ave-install.sh --upgrade'); this.textContent='Copied!'">Copy</button>
+      </div>
+    </div>
+    <div style="display:flex; gap:0.5rem; justify-content:flex-end; flex-wrap:wrap;">
+      <button type="button" id="upgrade-now-btn" class="btn-primary" style="display:none;" onclick="triggerOneClickUpgrade()">Upgrade Now</button>
+      <button type="button" onclick="document.getElementById('update-modal').close()">Close</button>
+    </div>
+  </dialog>
+  <script>const avfBtn = document.getElementById("open-avf-btn"); if (avfBtn) avfBtn.href = `${window.location.protocol}//${window.location.hostname}:8489`;
+    function stepScroll(id, d) { const el = document.getElementById(id); if (el) el.scrollBy({ top: d, behavior: "smooth" }); }
+    function toggleRetryCount() { const s = document.getElementById("retry-mode-sel"); const w = document.getElementById("retry-count-wrap"); if (s && w) w.style.display = s.value === "count" ? "inline-block" : "none"; }
+    toggleRetryCount();
+    ["sec-presets", "sec-engine", "sec-login"].forEach(id => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const saved = localStorage.getItem("ave_" + id);
+      if (saved === "closed") el.removeAttribute("open");
+      else if (saved === "open") el.setAttribute("open", "");
+      el.addEventListener("toggle", () => localStorage.setItem("ave_" + id, el.open ? "open" : "closed"));
+    });
+    async function checkUpdates() {
+      const dlg = document.getElementById("update-modal");
+      const msg = document.getElementById("update-msg");
+      const upgBtn = document.getElementById("upgrade-now-btn");
+      const cliBox = document.getElementById("update-cli-box");
+      msg.textContent = "Checking GitHub for the latest AVE release...";
+      upgBtn.style.display = "none";
+      cliBox.style.display = "none";
+      dlg.showModal();
+      try {
+        const r = await fetch("/api/check-updates");
+        const d = await r.json();
+        msg.textContent = d.message || "Check complete.";
+        if (d.update_available) {
+          if (d.can_1click) upgBtn.style.display = "inline-block";
+          else cliBox.style.display = "block";
+        }
+      } catch (e) {
+        msg.textContent = "Could not reach GitHub to check for updates.";
+      }
+    }
+    async function triggerOneClickUpgrade() {
+      const msg = document.getElementById("update-msg");
+      const upgBtn = document.getElementById("upgrade-now-btn");
+      upgBtn.disabled = true;
+      upgBtn.textContent = "Upgrading...";
+      try {
+        const r = await fetch("/api/upgrade", { method: "POST" });
+        const d = await r.json();
+        msg.textContent = d.message || "Upgrade started...";
+        if (r.ok) {
+          setTimeout(() => {
+            const poll = setInterval(async () => {
+              try {
+                const ping = await fetch("/partials/live");
+                if (ping.ok) { clearInterval(poll); window.location.reload(); }
+              } catch (e) {}
+            }, 2500);
+          }, 5000);
+        } else {
+          upgBtn.disabled = false;
+          upgBtn.textContent = "Upgrade Now";
+        }
+      } catch (e) {
+        msg.textContent = "Failed to trigger upgrade.";
+        upgBtn.disabled = false;
+        upgBtn.textContent = "Upgrade Now";
+      }
+    }</script>
+
+<dialog id="suiteInstallModal" style="background:#1e293b;color:#f8fafc;border:1px solid #334155;border-radius:12px;padding:1.25rem;max-width:460px;width:92%">
+  <h3 id="suiteModalTitle" style="margin-top:0">App Not Running</h3>
+  <p id="suiteModalDesc" style="color:#94a3b8;font-size:.92rem"></p>
+  <pre id="suiteModalCmd" style="background:#0f172a;padding:.65rem;border-radius:8px;overflow-x:auto;font-size:.82rem;color:#38bdf8"></pre>
+  <div style="display:flex;gap:.5rem;justify-content:flex-end;margin-top:1rem">
+    <button type="button" onclick="document.getElementById('suiteInstallModal').close()">Close</button>
+    <a id="suiteModalRepo" href="#" target="_blank" rel="noopener" style="padding:.45rem .8rem;border-radius:6px;background:#334155;color:#fff;text-decoration:none;font-size:.88rem">View Repo</a>
+    <button type="button" id="suiteCopyBtn" style="padding:.45rem .85rem;border-radius:6px;background:#2563eb;color:#fff;border:none;cursor:pointer">Copy Install Command</button>
+  </div>
+</dialog>
+<script>
+const SUITE_APPS = {
+  aid: { name: "AID — All Inclusive Dashboard", port: 8480, repo: "https://github.com", cmd: 'bash -c "$(curl -fsSL https://githubusercontent.com)"' },
+  abr: { name: "ABR — Automatic Batch Renamer", port: 8490, repo: "https://github.com", cmd: 'bash -c "$(curl -fsSL https://githubusercontent.com)"' },
+  ave: { name: "AVE — Automatic Video Encoder", port: 8488, repo: "https://github.com", cmd: 'bash -c "$(curl -fsSL https://githubusercontent.com)"' },
+  avf: { name: "AVF — Automatic Video Finder", port: 8489, repo: "https://github.com", cmd: 'bash -c "$(curl -fsSL https://githubusercontent.com)"' }
+};
+async function openSuiteApp(ev, key) {
+  if (ev) ev.preventDefault();
+  const app = SUITE_APPS[key];
+  if (!app) return;
+  const targetUrl = window.location.protocol + "//" + window.location.hostname + ":" + app.port;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 900);
+  try {
+    await fetch(targetUrl, { mode: "no-cors", signal: ctrl.signal });
+    clearTimeout(timer);
+    window.open(targetUrl, "_blank", "noopener");
+  } catch (e) {
+    clearTimeout(timer);
+    try {
+      const wakeRes = await fetch(window.location.protocol + "//" + window.location.hostname + ":8480/api/wake/" + key, { method: "POST" });
+      if (wakeRes.ok) {
+        document.getElementById("suiteModalTitle").textContent = "Starting " + app.name + "...";
+        document.getElementById("suiteModalDesc").textContent = "Starting " + app.name + " — your new tab will open automatically as soon as it is ready.";
+        document.getElementById("suiteModalCmd").style.display = "none";
+        document.getElementById("suiteModalRepo").style.display = "none";
+        document.getElementById("suiteCopyBtn").style.display = "none";
+        document.getElementById("suiteInstallModal").showModal();
+        for (let i = 0; i < 20; i++) {
+          await new Promise(r => setTimeout(r, 600));
+          try { const c2 = new AbortController(); setTimeout(() => c2.abort(), 450); await fetch(targetUrl, { mode: "no-cors", signal: c2.signal }); document.getElementById("suiteInstallModal").close(); window.open(targetUrl, "_blank", "noopener"); return; } catch (e2) {}
+        }
+      }
+    } catch (wakeErr) {}
+    document.getElementById("suiteModalCmd").style.display = "block";
+    document.getElementById("suiteModalRepo").style.display = "inline-block";
+    document.getElementById("suiteCopyBtn").style.display = "inline-block";
+    document.getElementById("suiteModalTitle").textContent = app.name + " isn't running yet";
+    document.getElementById("suiteModalDesc").textContent = "Run this one-line command in your terminal to install or start it:";
+    document.getElementById("suiteModalCmd").textContent = app.cmd;
+    document.getElementById("suiteModalRepo").href = app.repo;
+    const cpBtn = document.getElementById("suiteCopyBtn");
+    cpBtn.textContent = "Copy Install Command";
+    cpBtn.onclick = () => { navigator.clipboard.writeText(app.cmd); cpBtn.textContent = "Copied ✓"; };
+    document.getElementById("suiteInstallModal").showModal();
+  }
+}
+</script>
+
+  <div id="drawerBg" class="drawer-bg" onclick="toggleMenu(false)"></div>
+  <aside id="aveDrawer" class="drawer" role="dialog" aria-modal="true" aria-label="AVE Menu">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <strong style="color:#38bdf8; font-size:1.05rem;">☰ AVE Menu &amp; Settings</strong>
+      <button type="button" onclick="toggleMenu(false)" title="Close menu">✕ Close</button>
+    </div>
+    <div class="drawer-box">
+      <strong style="color:#38bdf8;">📖 Plain-English How-To</strong>
+      <span class="muted">1. Drop videos into <code>watch/</code> (or send them from AVF).<br>2. Pick an Encoding Preset below and click <b>Start Now</b>.<br>3. Finished videos appear in <code>output/</code>; originals stay safe in <code>watch/_originals/</code> until you click <b>Clear Originals</b>.</span>
+    </div>
+    <div class="drawer-box">
+      <strong style="color:#38bdf8;">🎛️ Encoding &amp; Engine</strong>
+      <button type="button" onclick="toggleMenu(false); document.getElementById('presetsModal').showModal();" title="Open popup to switch, import, export, or create video encoding presets">🎛️ Encoding Presets</button>
+      <button type="button" onclick="toggleMenu(false); document.getElementById('engineModal').showModal();" title="Open popup for RAM scratch, cooldown temperature, and retry settings">⚙️ Engine &amp; Safety Settings</button>
+    </div>
+    <div class="drawer-box">
+      <strong style="color:#38bdf8;">🎨 Display</strong>
       <form method="post" action="/api/settings">
         <input type="hidden" name="enable_ram_scratch" value="{{ 'true' if cfg.enable_ram_scratch else '' }}">
         <input type="hidden" name="thermal_cooldown_sec" value="{{ cfg.thermal_cooldown_sec }}">
@@ -114,14 +302,38 @@
         <input type="hidden" name="theme" value="{{ 'light' if cfg.theme == 'dark' else 'dark' }}">
         <button type="submit">{{ 'Light Mode' if cfg.theme == 'dark' else 'Dark Mode' }}</button>
       </form>
-      <div style="display:flex; gap:0.5rem; align-items:center;"><form method="post" action="/api/originals/clear" onsubmit="return confirm('Permanently delete all archived source files in watch/_originals?')" style="margin:0;"><button type="submit" id="clear-originals-header-btn" class="btn-danger" {% if status.state.value not in ["idle", "stopped"] %}disabled style="opacity:0.45; cursor:not-allowed;"{% endif %}>Clear Originals ({{ reclaimable_gb }} GB)</button></form><button type="button" onclick="checkUpdates()">Check for Updates</button>{% if auth_enabled %}<form method="post" action="/logout" style="margin:0;"><button type="submit">Lock</button></form>{% endif %}<a id="open-avf-btn" href="http://127.0.0.1:8489" style="background:#334155; color:#e2e8f0; padding:0.45rem 0.85rem; border-radius:6px; text-decoration:none; font-size:0.85rem; font-weight:600;">Open AVF</a></div>
-    </header>
+    </div>
+    <div class="drawer-box">
+      <strong style="color:#38bdf8;">🔄 Updates &amp; Feedback</strong>
+      <button type="button" onclick="toggleMenu(false); checkUpdates()" title="Check GitHub for newer AVE releases">Check for Updates</button>
+      <a href="https://github.com" target="_blank" rel="noopener" class="btn" style="justify-content:center;" title="Open GitHub Issues in a new tab">GitHub Issues</a>
+      <button type="button" onclick="const addr=['deadlinkuser','proton.me'].join('@'); window.open('mailto:'+addr+'?subject='+encodeURIComponent('[AVE Feedback]'), '_blank', 'noopener');" title="Send private feedback by email">✉️ Email Feedback</button>
+    </div>
+    <div class="drawer-box">
+      <strong style="color:#38bdf8;">🔒 Login Security — {{ "Enabled (" + auth_user + ")" if auth_enabled else "Disabled" }}</strong>
+      <form method="post" action="/api/auth/update" style="display:flex; flex-direction:column; gap:0.55rem;">
+        {% if auth_enabled %}<label class="label">Current Password <input type="password" name="current_pw" autocomplete="current-password" required></label>{% endif %}
+        <label class="label">Username <input type="text" name="new_user" value="{{ auth_user }}" autocomplete="username" required></label>
+        <label class="label">New Password (blank to disable) <input type="password" name="new_pw" autocomplete="new-password" placeholder="Optional"></label>
+        <button type="submit" class="btn-primary" title="Save username and password settings">Save Login Settings</button>
+      </form>
+      {% if auth_enabled %}<form method="post" action="/logout" style="margin:0;"><button type="submit" class="btn-danger" style="width:100%; justify-content:center;" title="Sign out and lock AVE">Lock / Sign Out</button></form>{% endif %}
+    </div>
+  </aside>
+  <script>
+    function toggleMenu(open) {
+      document.getElementById("aveDrawer").classList.toggle("open", open);
+      document.getElementById("drawerBg").classList.toggle("open", open);
+      document.getElementById("menuBtn").setAttribute("aria-expanded", open ? "true" : "false");
+    }
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") toggleMenu(false); });
+  </script>
+<dialog id="presetsModal" style="background:var(--card);color:var(--text);border:1px solid #475569;border-radius:12px;padding:1.25rem;max-width:780px;width:95%;max-height:90vh;overflow-y:auto;">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem;">
+    <h3 style="margin:0;color:#38bdf8;">🎛️ Encoding Presets</h3>
+    <button type="button" onclick="document.getElementById('presetsModal').close()" title="Close presets window">✕ Close</button>
+  </div>
 
-    {% include "partials/live.html" %}
-
-
-    <details class="card" id="sec-presets" open>
-      <summary><span>Encoding Presets</span></summary>
       <div class="row-between" style="margin-bottom:0.75rem;">
         <div class="row-between">
           <a href="/api/presets/export" class="btn">Export Presets (.json)</a>
@@ -256,10 +468,15 @@
           <button type="submit" class="btn-primary">Save Custom Preset</button>
         </div>
       </form>
-    </details>
+    
+</dialog>
 
-    <details class="card" id="sec-engine" open>
-      <summary><span>Engine &amp; Safety Settings</span></summary>
+<dialog id="engineModal" style="background:var(--card);color:var(--text);border:1px solid #475569;border-radius:12px;padding:1.25rem;max-width:680px;width:94%;max-height:90vh;overflow-y:auto;">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem;">
+    <h3 style="margin:0;color:#38bdf8;">⚙️ Engine &amp; Safety Settings</h3>
+    <button type="button" onclick="document.getElementById('engineModal').close()" title="Close engine settings window">✕ Close</button>
+  </div>
+
       <form method="post" action="/api/settings" class="row-between">
         <input type="hidden" name="theme" value="{{ cfg.theme }}">
         <label title="Uses /dev/shm only when free_shm > (source * 1.5) + 2 GB"><input type="checkbox" name="enable_ram_scratch" value="true" {{ 'checked' if cfg.enable_ram_scratch else '' }} style="width:auto;"> Smart RAM Scratch (/dev/shm)</label>
@@ -284,108 +501,7 @@
         <label id="retry-count-wrap" style="display:none;">Max Retries (1–10): <input type="number" name="retry_max_count" value="{{ cfg.retry_max_count }}" min="1" max="10" style="width:65px;"></label>
         <button type="submit">Save Settings</button>
       </form>
-    </details>
-    <details class="card" id="sec-login" open>
-      <summary><span>Login Security (Username &amp; Password) — {{ "Enabled (" + auth_user + ")" if auth_enabled else "Disabled (Open)" }}</span></summary>
-      <form method="post" action="/api/auth/update" class="row-between">
-        {% if auth_enabled %}<label>Current Password <input type="password" name="current_pw" required></label>{% endif %}
-        <label>Username <input type="text" name="new_user" value="{{ auth_user }}" required></label>
-        <label>New Password (leave blank to disable) <input type="password" name="new_pw" placeholder="Optional"></label>
-        <button type="submit">Save Login Settings</button>
-      </form>
-    </details>
-  </div>
-
-  <dialog id="stop-modal">
-    <h3 style="margin-top:0;">Stop or Pause Queue</h3>
-    <p class="muted">Choose how AVE should stop the active batch:</p>
-    <div style="display:flex; flex-direction:column; gap:0.5rem;">
-      <form method="post" action="/api/stop" onsubmit="document.getElementById('stop-modal').close()">
-        <input type="hidden" name="mode" value="graceful">
-        <button type="submit" class="btn-warn" style="width:100%;">Stop After Current File (Recommended)</button>
-      </form>
-      <form method="post" action="/api/stop" onsubmit="document.getElementById('stop-modal').close()">
-        <input type="hidden" name="mode" value="hard">
-        <button type="submit" class="btn-danger" style="width:100%;">Hard Stop Now (Clean .part, Keep Source)</button>
-      </form>
-      <button type="button" onclick="document.getElementById('stop-modal').close()">Cancel</button>
-    </div>
-  </dialog>
-  <dialog id="update-modal">
-    <h3 style="margin-top:0;">AVE Software Update</h3>
-    <p id="update-msg" class="muted">Checking for updates...</p>
-    <div id="update-cli-box" style="display:none; margin-bottom:0.85rem;">
-      <div class="muted" style="margin-bottom:0.35rem;">Run this command in your terminal to upgrade:</div>
-      <div style="display:flex; gap:0.4rem;">
-        <input type="text" id="update-cli-cmd" value="~/ave-install.sh --upgrade" readonly class="mono">
-        <button type="button" onclick="navigator.clipboard?.writeText('~/ave-install.sh --upgrade'); this.textContent='Copied!'">Copy</button>
-      </div>
-    </div>
-    <div style="display:flex; gap:0.5rem; justify-content:flex-end; flex-wrap:wrap;">
-      <button type="button" id="upgrade-now-btn" class="btn-primary" style="display:none;" onclick="triggerOneClickUpgrade()">Upgrade Now</button>
-      <button type="button" onclick="document.getElementById('update-modal').close()">Close</button>
-    </div>
-  </dialog>
-  <script>const avfBtn = document.getElementById("open-avf-btn"); if (avfBtn) avfBtn.href = `${window.location.protocol}//${window.location.hostname}:8489`;
-    function stepScroll(id, d) { const el = document.getElementById(id); if (el) el.scrollBy({ top: d, behavior: "smooth" }); }
-    function toggleRetryCount() { const s = document.getElementById("retry-mode-sel"); const w = document.getElementById("retry-count-wrap"); if (s && w) w.style.display = s.value === "count" ? "inline-block" : "none"; }
-    toggleRetryCount();
-    ["sec-presets", "sec-engine", "sec-login"].forEach(id => {
-      const el = document.getElementById(id);
-      if (!el) return;
-      const saved = localStorage.getItem("ave_" + id);
-      if (saved === "closed") el.removeAttribute("open");
-      else if (saved === "open") el.setAttribute("open", "");
-      el.addEventListener("toggle", () => localStorage.setItem("ave_" + id, el.open ? "open" : "closed"));
-    });
-    async function checkUpdates() {
-      const dlg = document.getElementById("update-modal");
-      const msg = document.getElementById("update-msg");
-      const upgBtn = document.getElementById("upgrade-now-btn");
-      const cliBox = document.getElementById("update-cli-box");
-      msg.textContent = "Checking GitHub for the latest AVE release...";
-      upgBtn.style.display = "none";
-      cliBox.style.display = "none";
-      dlg.showModal();
-      try {
-        const r = await fetch("/api/check-updates");
-        const d = await r.json();
-        msg.textContent = d.message || "Check complete.";
-        if (d.update_available) {
-          if (d.can_1click) upgBtn.style.display = "inline-block";
-          else cliBox.style.display = "block";
-        }
-      } catch (e) {
-        msg.textContent = "Could not reach GitHub to check for updates.";
-      }
-    }
-    async function triggerOneClickUpgrade() {
-      const msg = document.getElementById("update-msg");
-      const upgBtn = document.getElementById("upgrade-now-btn");
-      upgBtn.disabled = true;
-      upgBtn.textContent = "Upgrading...";
-      try {
-        const r = await fetch("/api/upgrade", { method: "POST" });
-        const d = await r.json();
-        msg.textContent = d.message || "Upgrade started...";
-        if (r.ok) {
-          setTimeout(() => {
-            const poll = setInterval(async () => {
-              try {
-                const ping = await fetch("/partials/live");
-                if (ping.ok) { clearInterval(poll); window.location.reload(); }
-              } catch (e) {}
-            }, 2500);
-          }, 5000);
-        } else {
-          upgBtn.disabled = false;
-          upgBtn.textContent = "Upgrade Now";
-        }
-      } catch (e) {
-        msg.textContent = "Failed to trigger upgrade.";
-        upgBtn.disabled = false;
-        upgBtn.textContent = "Upgrade Now";
-      }
-    }</script>
+    
+</dialog>
 </body>
 </html>
