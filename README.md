@@ -64,26 +64,19 @@ When enabled under **Engine & Safety Settings**, AVE checks available Linux shar
 * **On the host computer:** Open **`http://127.0.0.1:8488`** in your browser.
 * **From other devices on your LAN:** During setup, answer **`y`** when prompted **`Allow access from other devices on your LAN? (y/N)`** (and optionally set a Web GUI username/password, or configure it anytime under **Login Security**), then open **`http://<your-host-lan-ip>:8488`**.
 
-
-## Reporting Issues
-
-If a video fails to encode or gets quarantined under `_failed`:
-* Click **Copy Report** next to the file in the Web UI (copies the exact preset, `ffprobe` stream details, and `ffmpeg` error log to your clipboard) and paste it into a [GitHub Issue](https://github.com), click **Report Issue** directly, or click **Email Report** (which pre-fills an email to **`deadlinkuser [at] proton [dot] me`** for users without a GitHub account).
-
 ## Companion Projects
 
-* **[AVF — Automatic Video Finder](https://github.com/deadlinkuser/avf):** Read-only media library scanner that finds oversized or legacy-codec folders and queues them directly into AVE.
-* **[easy-jellyfin-setup](https://github.com/deadlinkuser/easy-jellyfin-setup):** Rootless container installer and backup utility for Jellyfin Media Server—pair it with AVE to keep your media library compact, standardized, and direct-play friendly.
-* **[ABR - Automatic Batch Renamer](https://github.com/deadlinkuser/abr):** Rootless container Web GUI for batch-renaming Jellyfin and Plex media libraries with reusable saved rules, one-click Jellyfin/Plex cleanup presets, live colorblind-safe diff previews.
+* **[AID — All Inclusive Dashboard](https://https://github.comdeadlinkuser/aid):** Central home server hub to launch, manage, back up, and update your apps.
+* **[easy-jellyfin-setup](https://https://github.comdeadlinkuser/easy-jellyfin-setup):** Rootless container installer and backup utility for Jellyfin Media Server.
+* **[ABR — Automatic Batch Renamer](https://https://github.comdeadlinkuser/abr):** Batch-rename Jellyfin and Plex media libraries with reusable saved rules and live previews.
+* **[AVF — Automatic Video Finder](https://https://github.comdeadlinkuser/avf):** Read-only media scanner that finds oversized or legacy-codec folders and queues them into AVE.
 
----
+## Accessibility & Ease-of-Use
 
-## Feedback & Bug Reports
+* **Designed for Physical & Cognitive Comfort:** Built for low vision, motor impairments/tremors, color blindness, keyboard navigation, and Speech-to-Text voice control.
+* **Unified Suite Interface:** Features a single slide-out `☰ Menu` drawer, `44px+` tap targets, confirmation prompts on destructive actions, wide scrollbars, and zero horizontal scrolling.
 
-Feedback, feature ideas, and bug reports are always welcome!
-* See **[REPORTING_BUGS.txt](REPORTING_BUGS.txt)** for step-by-step instructions on exporting logs.
-* Submit feedback or issues anytime at **[GitHub Issues](https://github.com/deadlinkuser/ave/issues)**.
+## Feedback & Support
 
-## License
-
-Licensed under the **GNU Affero General Public License v3.0 (AGPLv3)**. See [LICENSE](LICENSE) for full terms.
+* **GitHub Issues:** [https://https://github.comdeadlinkuser/ave/issues](https://https://github.comdeadlinkuser/ave/issues)
+* **No GitHub Account?** Email **`deadlinkuser [at] proton [dot] me`** (or click **Email Feedback** inside the Web UI).
