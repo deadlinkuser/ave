@@ -121,7 +121,16 @@ def get_system_telemetry() -> dict[str, str]:
         except Exception:
             pass
     disk = shutil.disk_usage(worker.output_dir)
-    return {"cpu": f"{cpu_pct}%", "ram": mem_str, "disk_free": f"{disk.free / (1024**3):.1f} GB free", "temp": temp_str}
+    boost_str, throt_str = "N/A", "N/A"
+    try:
+        cp, bp = Path("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq"), Path("/sys/devices/system/cpu/cpu0/cpufreq/base_frequency")
+        if cp.is_file() and bp.is_file():
+            ck, bk = int(cp.read_text().strip()), int(bp.read_text().strip())
+            boost_str = f"Boost ({ck/1e6:.2f}GHz)" if ck > bk else f"Base ({ck/1e6:.2f}GHz)"
+        tp = Path("/sys/devices/system/cpu/cpu0/thermal_throttle/package_throttle_count")
+        if tp.is_file(): throt_str = tp.read_text().strip()
+    except Exception: pass
+    return {"cpu": f"{cpu_pct}%", "ram": mem_str, "disk_free": f"{disk.free / (1024**3):.1f} GB free", "temp": temp_str, "boost": boost_str, "throttles": throt_str}
 
 def _dashboard_context(request: Request) -> dict[str, object]:
     cfg = worker.config_mgr.load()
