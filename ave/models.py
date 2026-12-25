@@ -1,4 +1,4 @@
-# [NOTE] Central data models defining the shared contract across all AVE engine modules and the Web GUI.
+# [NOTE] Central data models shared across AVE engine modules and Web GUI.
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ class JobAction(str, Enum):
 
 @dataclass
 class Preset:
-    # [NOTE] Represents either a read-only built-in starter preset or a user-created preset.
+    # [NOTE] Read-only built-in starter preset or user-created preset.
     id: str
     name: str
     is_builtin: bool = False
@@ -37,14 +37,13 @@ class Preset:
     audio_codec: Literal["aac", "copy", "opus"] = "aac"
     audio_languages: list[str] = field(default_factory=lambda: ["eng"])
     subtitle_languages: list[str] = field(default_factory=lambda: ["eng"])
-    passthrough_max_mb: Optional[int] = None  # Skip re-encode if codec matches & size <= threshold
+    passthrough_max_mb: Optional[int] = None
     error_cleanup_remux: bool = True
-    use_hw_accel: bool = False          # Default ON per v1.0 spec
+    use_hw_accel: bool = True                 # Default ON per v1.0 spec
 
 
 @dataclass
 class StreamInfo:
-    # [NOTE] Normalized ffprobe metadata for a single video, audio, or subtitle stream.
     index: int
     codec_type: Literal["video", "audio", "subtitle", "data"]
     codec_name: str
@@ -56,7 +55,6 @@ class StreamInfo:
 
 @dataclass
 class MediaInfo:
-    # [NOTE] Complete probe inspection of a candidate source file in /watch.
     source_path: Path
     relative_path: Path
     size_bytes: int
@@ -66,35 +64,36 @@ class MediaInfo:
 
 @dataclass
 class EncodePlan:
-    # [NOTE] Output of analyzer.py; tells builder.py exactly which streams to map and how to process them.
     media: MediaInfo
     preset: Preset
     action: JobAction
     output_path: Path
     temp_part_path: Path
     use_ram_scratch: bool
-    target_height: Optional[int]              # None if native resolution is kept (never-upscale rule)
-    has_audio: bool = True                    # False for silent video sources (screen captures, timelapses)
+    target_height: Optional[int]
+    has_audio: bool = True
     selected_audio_indices: list[int] = field(default_factory=list)
     copy_subtitle_indices: list[int] = field(default_factory=list)
-    convert_subtitle_indices: list[int] = field(default_factory=list)  # Converted to SRT
+    convert_subtitle_indices: list[int] = field(default_factory=list)
 
 
 @dataclass
 class BatchStatus:
-    # [NOTE] Serialized to /config/status.json for live HTMX Web GUI polling.
+    # [NOTE] Serialized to /config/status.json for live HTMX & AID Hub polling.
     state: EngineState = EngineState.IDLE
     active_preset_id: str = "builtin_hevc_balanced"
     current_file: Optional[str] = None
     current_initial_bytes: int = 0
+    frames_done: int = 0
     progress_percent: float = 0.0
     fps: float = 0.0
     speed_multiplier: float = 0.0
     file_elapsed_sec: int = 0
     file_eta_sec: int = 0
-    batch_encode_sec: int = 0                 # Formatted as HH:MM:SS (>24h supported) in UI
+    batch_encode_sec: int = 0
     pending_count: int = 0
     completed_count: int = 0
     failed_count: int = 0
-    system_throttled: bool = False            # True when yielding CPU/IO to host workloads
-    banner_message: Optional[str] = None      # e.g., "Recovered custom presets from backup"
+    system_throttled: bool = False
+    quiet_mode: bool = False
+    banner_message: Optional[str] = None

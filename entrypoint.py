@@ -23,7 +23,13 @@ def main() -> None:
         print(f"[AVE] Port {preferred_port} in use; automatically switched to port {active_port}.")
 
     print(f"[AVE] Ready in Idle state on http://127.0.0.1:{active_port}")
-    uvicorn.run("ave.web:app", host=bind_host, port=active_port, log_level="warning")
+    uvicorn.run(
+        "ave.web:app",
+        host=bind_host,
+        port=active_port,
+        log_level="warning",
+        timeout_graceful_shutdown=5,
+    )
 
 
 if __name__ == "__main__":

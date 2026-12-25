@@ -1,90 +1,142 @@
-<div id="live-panel" data-state="{{ status.state.value }}" data-reclaimable="{{ reclaimable_gb }}">
-  {% if leftover_folders %}
-  <div class="banner" style="background:#1e3a8a; border:1px solid #3b82f6;">
-    <span><strong>Finished folder(s) in watch/ holding only non-video files:</strong> {{ leftover_folders | join(", ") }}</span>
-    <form method="post" action="/api/sidecars/clean" style="margin:0; flex-shrink:0;"><button type="submit" class="btn-primary">Move Media &amp; Remove Folder(s)</button></form>
-  </div>
-  {% endif %}
-
+<!-- [NOTE] Live HTMX telemetry partial polled every 2s without closing open modals. -->
+<div id="live-region" hx-get="/partials/live" hx-trigger="every 2s" hx-swap="outerHTML">
   {% if status.banner_message %}
-  <div class="banner">
+  <div class="banner" role="status">
     <span>{{ status.banner_message }}</span>
-    <form method="post" action="/api/banner/dismiss" style="margin:0;"><button type="button" onclick="fetch('/api/banner/dismiss', {method:'POST'}).then(() => this.closest('.banner').remove())">Dismiss</button></form>
+    <button type="button" class="btn-sm" hx-post="/api/banner/dismiss" hx-target="#live-region"
+      title="Close this notification banner">Dismiss</button>
   </div>
   {% endif %}
-
-  <div class="telemetry-bar" style="justify-content: space-between; align-items: center;">
-    <div style="display:flex; flex-wrap:wrap; gap:1rem;">
-      <div class="stat"><span class="label">State</span><div><strong class="badge state-{{ status.state.value }}">{{ status.state.value | upper }}</strong>{% if status.system_throttled %}<span class="badge" style="background:var(--warn); color:#000;">Courtesy Yield</span>{% endif %}</div></div>
-      <div class="stat"><span class="label">Batch Time</span><strong class="mono">{{ batch_timer }}</strong></div>
-      <div class="stat"><span class="label">CPU</span><strong>{{ telemetry.cpu }}</strong></div>
-      <div class="stat"><span class="label">Temp / Clock</span><strong>{{ telemetry.temp }} &bull; {{ telemetry.boost }}</strong></div>
-      <div class="stat"><span class="label">Throttles</span><strong>{{ telemetry.throttles }}</strong></div>
-      <div class="stat"><span class="label">RAM</span><strong>{{ telemetry.ram }}</strong></div>
-      <div class="stat"><span class="label">Storage</span><strong>{{ telemetry.disk_free }}</strong></div>
-    </div>
-  </div>
 
   <div class="card">
-    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:1rem;">
-      <div style="min-width:0; flex:1;">
-        <h3 style="margin-top:0;">Queue &amp; Active Job</h3>
-        <p class="muted" style="word-break:break-word; overflow-wrap:anywhere; margin-bottom:0;">{% if status.current_file %}Encoding: <strong>{{ status.current_file }}</strong>{% else %}Idle — drop videos into <code>watch/</code> and click Start Now.{% endif %}</p>
-      </div>
-      <div class="controls" style="flex-shrink:0;">
-        {% if status.state.value in ["idle", "stopped"] %}
-        <form method="post" action="/api/start"><input type="hidden" name="preset_id" value="{{ cfg.default_preset_id }}"><button type="submit" class="btn-primary">Start Now</button></form>
-        {% else %}
-        <button type="button" class="btn-warn" onclick="document.getElementById('stop-modal').showModal()">Stop / Pause</button>
+    <div class="row-between">
+      <div>
+        <span class="badge badge-{{ status.state.value }}" title="Current AVE worker state">
+          {{ status.state.value | upper }}
+        </span>
+        <span class="pill" title="Preset currently selected for this batch">
+          Preset: <strong>{{ active_preset_name }}</strong>
+        </span>
+        {% if is_library_mode %}
+        <span class="pill pill-warn" title="Option B active: reading directly from an external library folder">
+          Option B: {{ active_source_path }}
+        </span>
+        {% endif %}
+        {% if status.quiet_mode or status.system_throttled %}
+        <span class="pill pill-warn" title="CPU and disk speed yielded so other apps stay smooth">
+          Quiet / Yielding
+        </span>
         {% endif %}
       </div>
+      <div class="telemetry" title="Live host processor, memory, temperature, and free drive space">
+        <span>CPU: {{ telemetry.cpu }}</span>
+        <span>RAM: {{ telemetry.ram }}</span>
+        <span>Temp: {{ telemetry.temp }}</span>
+        <span>Free: {{ telemetry.disk_free }}</span>
+      </div>
+    </div>
+
+    <div class="controls-row">
+      {% if status.state.value in ['idle', 'stopped'] %}
+      <form method="post" action="/api/start">
+        <input type="hidden" name="preset_id" value="{{ status.active_preset_id }}">
+        <button type="submit" class="btn btn-primary"
+          title="Start converting all queued videos using the active preset">
+          ▶ Start Now
+        </button>
+      </form>
+      {% else %}
+      <form method="post" action="/api/stop">
+        <input type="hidden" name="mode" value="graceful">
+        <button type="submit" class="btn btn-warn"
+          title="Finish the current video safely, then pause the queue">
+          ⏸ Stop After Current
+        </button>
+      </form>
+      <button type="button" class="btn btn-danger"
+        title="Stop immediately and discard the unfinished temporary video file"
+        onclick="openConfirmModal('Hard Stop Now?', 'This stops FFmpeg immediately and discards the half-finished temporary file. Your original video stays untouched.', 'Yes, stop immediately and discard partial output', '/api/stop', {mode: 'hard'})">
+        ⏹ Hard Stop
+      </button>
+      {% endif %}
+
+      <button type="button" class="btn" onclick="openModal('modal-priority')"
+        title="Assign priority numbers (#1–99) to folders or individual videos in the queue">
+        ⇅ Queue Priority ({{ pending_files | length }})
+      </button>
+
+      {% if not is_library_mode %}
+      <button type="button" class="btn" {% if reclaimable_gb == '0.00' %}disabled{% endif %}
+        title="Permanently delete archived original videos from watch/_originals to free drive space"
+        onclick="openConfirmModal('Delete Archived Originals?', 'This permanently deletes {{ reclaimable_gb }} GB of original source files from watch/_originals.', 'Yes, permanently delete {{ reclaimable_gb }} GB of originals', '/api/originals/clear', {})">
+        🗑 Clear Originals ({{ reclaimable_gb }} GB)
+      </button>
+      {% endif %}
     </div>
     {% if status.current_file %}
-    <div class="progress-wrap"><div class="progress-fill" style="width: {{ status.progress_percent }}%;"></div></div>
-    <div class="meta-row mono"><span>{{ status.progress_percent }}%</span><span>Speed: {{ status.fps }} fps ({{ status.speed_multiplier }}x)</span><span>ETA: {{ file_eta }}</span></div>
+    <div class="progress-box">
+      <div class="row-between">
+        <strong>Encoding: {{ status.current_file }}</strong>
+        <span>{{ status.progress_percent }}% ({{ status.fps }} fps • {{ status.speed_multiplier }}x • ETA {{ file_eta }})</span>
+      </div>
+      <progress value="{{ status.progress_percent }}" max="100" title="Current file encoding progress"></progress>
+    </div>
     {% endif %}
-    <div class="counts-row" style="margin-top:0.5rem;"><span>Pending: <strong>{{ pending_files | length }}</strong></span><span>Completed: <strong>{{ status.completed_count }}</strong></span><span>Quarantined (_failed): <strong>{{ failed_reports | length }}</strong></span></div>
-  </div>
 
-  <details class="card" id="sec-results" ontoggle="localStorage.setItem('ave_sec_results', this.open ? '1' : '0')" style="margin-bottom:1rem;">
-    <summary style="cursor:pointer;font-weight:700;display:flex;justify-content:space-between;align-items:center;"><span>Results ({{ batch_results | length }})</span>{% if batch_results %}<form method="post" action="/api/results/clear" style="margin:0;"><button type="submit" style="font-size:0.75rem;padding:2px 8px;">Clear</button></form>{% endif %}</summary>
-    {% if batch_results %}<ul class="file-list" style="margin-top:0.6rem;max-height:220px;overflow-y:auto;">{% for r in batch_results %}<li><strong>{{ r.folder }}</strong> &bull; {{ r.count }} file(s) &bull; <span style="color:#4ade80;">Saved {{ r.saved_mb }} MB</span> <span class="muted">({{ r.ts }})</span><pre class="err-box" style="margin-top:4px;">{{ r.details }}</pre></li>{% endfor %}</ul>{% else %}<p class="muted" style="margin-top:0.5rem;">No completed batch results yet.</p>{% endif %}
-  </details>
-  <div class="grid-2">
-    <div class="card">
-      <h4 style="margin-top:0;">Pending Queue ({{ pending_files | length }})</h4>
-      {% if pending_files %}
-      <div class="scroll-wrap">
-        <ul id="ave-pending-scroll" class="file-list scroll-box" style="flex:1;">{% for f in pending_files %}<li style="word-break:break-word;">{{ f }}</li>{% endfor %}</ul>
-        <div class="scroll-btns"><button type="button" onclick="stepScroll('ave-pending-scroll', -160)">&#9650;</button><button type="button" onclick="stepScroll('ave-pending-scroll', 160)">&#9660;</button></div>
-      </div>
-      {% else %}<p class="muted">No files waiting in queue.</p>{% endif %}
-    </div>
-
-    <div class="card">
-      <div class="row-between" style="margin-bottom:0.5rem;">
-        <h4 style="margin:0;">Quarantined (_failed) ({{ failed_reports | length }})</h4>
-        {% if eligible_failed_count > 0 and status.state.value in ["idle", "stopped"] %}
-        <form method="post" action="/api/failed/retry" style="margin:0;"><button type="submit" class="btn-primary" style="font-size:0.78rem; padding:0.3rem 0.65rem;">Retry Eligible Failed ({{ eligible_failed_count }})</button></form>
-        {% endif %}
-      </div>
-      {% if failed_reports %}
-      <div class="scroll-wrap">
-        <ul id="ave-failed-scroll" class="file-list scroll-box" style="flex:1;">
-          {% for err in failed_reports %}
-          <li>
-            <strong>{{ err.name }}</strong>
-            {% if err.hard_dead %}<span class="badge" style="background:#7f1d1d; color:#fecaca;">Hard Dead (Excluded)</span>{% endif %}
-            <button type="button" style="font-size:0.75rem; padding:2px 8px; margin-left:0.4rem;" onclick="const pre=this.closest('li').querySelector('pre.err-box'); navigator.clipboard.writeText(pre ? pre.innerText : '').then(()=>{const b=this; b.textContent='Copied!'; setTimeout(()=>{b.textContent='Copy Report';}, 2000);});">Copy Report</button> <a href="{{ err.github_url }}" target="_blank" rel="noopener" style="margin-left:0.4rem;">Report Issue</a> <button type="button" style="font-size:0.75rem; padding:2px 8px; margin-left:0.4rem;" onclick="const pre=this.closest('li').querySelector('pre.err-box'); const txt=pre?pre.innerText:''; if(navigator.clipboard) navigator.clipboard.writeText(txt).catch(()=>{}); const addr=['deadlinkuser','proton.me'].join('@'); const subj=encodeURIComponent('[AVE Bug Report] ' + ({{ err.name | tojson }})); const body=encodeURIComponent(txt.slice(0,1500) + (txt.length>1500?'\n\n[Full report copied to clipboard — paste if truncated]':'')); window.location.href='mailto:'+addr+'?subject='+subj+'&body='+body;">Email Report</button>
-            <pre class="err-box">{{ err.details }}</pre>
-          </li>
-          {% endfor %}
-        </ul>
-        <div class="scroll-btns"><button type="button" onclick="stepScroll('ave-failed-scroll', -160)">&#9650;</button><button type="button" onclick="stepScroll('ave-failed-scroll', 160)">&#9660;</button></div>
-      </div>
-      {% else %}<p class="muted">Zero failed files.</p>{% endif %}
+    <div class="stats-row">
+      <span title="Total encoding time for the current batch">Batch Time: <strong>{{ batch_timer }}</strong></span>
+      <span title="Videos waiting in queue">Pending: <strong>{{ pending_files | length }}</strong></span>
+      <span title="Videos converted and verified in this session">Completed: <strong>{{ status.completed_count }}</strong></span>
+      <span title="Videos moved to watch/_failed for inspection">Failed: <strong>{{ status.failed_count }}</strong></span>
     </div>
   </div>
+
+  {% if failed_reports %}
+  <div class="card card-danger">
+    <div class="row-between">
+      <h3>Quarantined Failures ({{ failed_reports | length }})</h3>
+      {% if eligible_failed_count > 0 %}
+      <form method="post" action="/api/failed/retry">
+        <button type="submit" class="btn btn-sm"
+          title="Move transient failed videos back into watch/ to try encoding once more">
+          ↻ Retry Eligible ({{ eligible_failed_count }})
+        </button>
+      </form>
+      {% endif %}
+    </div>
+    {% for rep in failed_reports %}
+    <details class="fail-item">
+      <summary title="Click to inspect the FFmpeg error log for {{ rep.name }}">
+        {{ rep.name }} {% if rep.hard_dead %}<span class="badge badge-stopped">Hard Dead</span>{% endif %}
+      </summary>
+      <pre>{{ rep.details }}</pre>
+      <a href="{{ rep.github_url }}" target="_blank" rel="noopener" class="btn btn-sm"
+        title="Open a pre-filled GitHub issue in a new tab to report this failure">
+        Report Issue on GitHub
+      </a>
+    </details>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if batch_results %}
+  <div class="card">
+    <div class="row-between">
+      <h3>Recent Batch Summaries</h3>
+      <button type="button" class="btn btn-sm btn-danger"
+        title="Clear the saved batch history list from the dashboard"
+        onclick="openConfirmModal('Clear Batch Summaries?', 'This clears the recent space-saved summary history shown below.', 'Yes, clear batch summary history', '/api/results/clear', {})">
+        Clear History
+      </button>
+    </div>
+    {% for res in batch_results[:5] %}
+    <details>
+      <summary title="Click to see per-file space savings for {{ res.folder }}">
+        {{ res.ts }} — {{ res.folder }} ({{ res.count }} file(s), saved {{ res.saved_mb }} MB)
+      </summary>
+      <pre>{{ res.details }}</pre>
+    </details>
+    {% endfor %}
+  </div>
+  {% endif %}
 </div>
-
-<script>if (localStorage.getItem("ave_sec_results") === "1") { const r = document.getElementById("sec-results"); if (r) r.open = true; }</script>

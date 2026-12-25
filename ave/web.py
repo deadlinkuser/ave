@@ -1,8 +1,7 @@
-# [NOTE] FastAPI Web GUI server for AVE (port 8488) with optional LAN Basic Auth, live telemetry, and presets.
+# [NOTE] FastAPI Web GUI server for AVE (port 8488) with auth, live telemetry, and AID Hub APIs.
 
 from __future__ import annotations
 
-import base64
 import json
 import os
 import secrets
@@ -10,51 +9,84 @@ import shutil
 import socket
 import urllib.parse
 import urllib.request
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
-from .auth import AuthManager
 
+from .auth import AuthManager
 from .models import Preset
 from .worker import BatchWorker
 
 BASE_DIR = Path(os.environ.get("AVE_DATA_DIR", Path.home() / "containers" / "ave"))
 TEMPLATES_DIR = Path(__file__).parent / "templates"
-auth_mgr = AuthManager(BASE_DIR / "config", "ave", os.environ.get("AVE_WEB_USER", ""), os.environ.get("AVE_WEB_PASSWORD", ""))
+CONFIG_DIR = BASE_DIR / "config"
+CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+auth_mgr = AuthManager(CONFIG_DIR, "ave", os.environ.get("AVE_WEB_USER", ""), os.environ.get("AVE_WEB_PASSWORD", ""))
 BUILD_INFO_FILE = Path("/app/BUILD_INFO")
 
 LANGUAGE_CHOICES = [
-    ("all", "All Existing Tracks"),
-    ("eng", "English"),
-    ("jpn", "Japanese"),
-    ("spa", "Spanish"),
-    ("fre", "French"),
-    ("ger", "German"),
-    ("ita", "Italian"),
-    ("kor", "Korean"),
-    ("chi", "Chinese"),
-    ("por", "Portuguese"),
-    ("rus", "Russian"),
+    ("all", "All Existing Tracks"), ("eng", "English"), ("jpn", "Japanese"),
+    ("spa", "Spanish"), ("fre", "French"), ("ger", "German"),
+    ("ita", "Italian"), ("kor", "Korean"), ("chi", "Chinese"),
+    ("por", "Portuguese"), ("rus", "Russian"),
 ]
 
-app = FastAPI(title="AVE — Automatic Video Encoder", version="1.0.0-beta")
-templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+
+def _get_or_create_session_secret() -> str:
+    # [NOTE] Persists session signing key in /data/config so restarts do not log users out.
+    secret_file = CONFIG_DIR / ".session_secret"
+    if secret_file.is_file():
+        val = secret_file.read_text(encoding="utf-8").strip()
+        if len(val) >= 32:
+            return val
+    val = secrets.token_hex(32)
+    secret_file.write_text(val, encoding="utf-8")
+    return val
+
+
 worker = BatchWorker(BASE_DIR)
 
 
+@asynccontextmanager
+async def lifespan(app_instance: FastAPI):
+    # [NOTE] Starts background worker on boot and stops active ffmpeg cleanly on SIGTERM (Rule #11).
+    worker.start_background_loop()
+    yield
+    worker._shutdown_event.set()
+    worker.request_stop(hard=True)
+
+
+app = FastAPI(title="AVE — Automatic Video Encoder", version="1.1.0-beta", lifespan=lifespan)
+templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?$",
+    allow_methods=["GET", "POST"],
+    allow_headers=["*"],
+)
+
 @app.middleware("http")
 async def session_auth_guard(request: Request, call_next):
-    if not auth_mgr.is_enabled() or request.url.path in {"/login", "/logout"}:
+    # [NOTE] Allows public login routes and AID Hub localhost status checks when auth is enabled.
+    if not auth_mgr.is_enabled() or request.url.path in {"/login", "/logout", "/api/status"}:
         return await call_next(request)
     if request.session.get("ave_auth") is True:
         return await call_next(request)
     return RedirectResponse(url="/login", status_code=303)
 
 
-app.add_middleware(SessionMiddleware, secret_key=secrets.token_hex(32), max_age=86400 * 7, same_site="strict")
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=_get_or_create_session_secret(),
+    max_age=86400 * 7,
+    same_site="strict",
+)
 
 
 def format_hhmmss(total_seconds: int) -> str:
@@ -68,7 +100,6 @@ def get_system_telemetry() -> dict[str, str]:
     load_1m, _, _ = os.getloadavg()
     cores = os.cpu_count() or 1
     cpu_pct = min(100, int((load_1m / cores) * 100))
-
     mem_str = "N/A"
     try:
         meminfo = {}
@@ -77,12 +108,9 @@ def get_system_telemetry() -> dict[str, str]:
             meminfo[key.strip()] = int(val.strip().split()[0])
         total_kb = meminfo.get("MemTotal", 1)
         avail_kb = meminfo.get("MemAvailable", total_kb)
-        used_gb = (total_kb - avail_kb) / (1024 * 1024)
-        total_gb = total_kb / (1024 * 1024)
-        mem_str = f"{used_gb:.1f} / {total_gb:.1f} GB"
+        mem_str = f"{(total_kb - avail_kb) / (1024**2):.1f} / {total_kb / (1024**2):.1f} GB"
     except Exception:
         pass
-
     temp_str = "N/A"
     for tz in sorted(Path("/sys/class/thermal").glob("thermal_zone*/temp")) if Path("/sys/class/thermal").exists() else []:
         try:
@@ -92,33 +120,22 @@ def get_system_telemetry() -> dict[str, str]:
                 break
         except Exception:
             pass
-    boost_str = "N/A"
-    try:
-        cur_p = Path("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq")
-        base_p = Path("/sys/devices/system/cpu/cpu0/cpufreq/base_frequency")
-        if cur_p.is_file() and base_p.is_file():
-            cur_khz, base_khz = int(cur_p.read_text().strip()), int(base_p.read_text().strip())
-            boost_str = f"Boost ({cur_khz/1e6:.2f}GHz)" if cur_khz > base_khz else f"Base ({cur_khz/1e6:.2f}GHz)"
-        elif Path("/sys/devices/system/cpu/cpufreq/boost").is_file():
-            boost_str = "Enabled" if Path("/sys/devices/system/cpu/cpufreq/boost").read_text().strip() == "1" else "Off"
-    except Exception:
-        pass
-    throt_str = "N/A"
-    throt_p = Path("/sys/devices/system/cpu/cpu0/thermal_throttle/package_throttle_count")
-    if throt_p.is_file():
-        try:
-            throt_str = throt_p.read_text().strip()
-        except Exception:
-            pass
     disk = shutil.disk_usage(worker.output_dir)
-    return {"cpu": f"{cpu_pct}%", "ram": mem_str, "disk_free": f"{disk.free / (1024**3):.1f} GB free", "temp": temp_str, "boost": boost_str, "throttles": throt_str}
+    return {"cpu": f"{cpu_pct}%", "ram": mem_str, "disk_free": f"{disk.free / (1024**3):.1f} GB free", "temp": temp_str}
 
 def _dashboard_context(request: Request) -> dict[str, object]:
     cfg = worker.config_mgr.load()
     presets = worker.preset_mgr.load_all()
+    src_root, is_lib = worker.active_source_root(cfg)
+    skip_set = worker._ledger_skip_set(src_root) if is_lib else set()
     pending_files = [
-        p.relative_to(worker.watch_dir).as_posix()
-        for p in worker.scanner.list_candidates(priority_top_folder=worker.active_top_folder)
+        p.relative_to(src_root).as_posix()
+        for p in worker.scanner.list_candidates(
+            priority_top_folder=worker.active_top_folder,
+            source_root=src_root,
+            priority_map=cfg.priority_map,
+            skip_rel_paths=skip_set,
+        )
     ]
     failed_reports = []
     eligible_failed_count = 0
@@ -132,40 +149,151 @@ def _dashboard_context(request: Request) -> dict[str, object]:
             "name": item["name"],
             "details": content,
             "hard_dead": item["hard_dead"],
-            "github_url": f"https://github.com{issue_title}&body={issue_body}",
+            "github_url": f"https://github.com/deadlinkuser/ave/issues/new?title={issue_title}&body={issue_body}",
         })
 
+    active_preset = worker.preset_mgr.get_preset(worker.runner.status.active_preset_id)
     reclaimable_gb = worker.get_reclaimable_originals_bytes() / (1024**3)
+    results_file = CONFIG_DIR / "results.json"
     return {
         "request": request,
         "cfg": cfg,
         "status": worker.runner.status,
+        "active_preset_name": active_preset.name,
         "batch_timer": format_hhmmss(worker.runner.status.batch_encode_sec),
         "file_eta": format_hhmmss(worker.runner.status.file_eta_sec),
         "telemetry": get_system_telemetry(),
         "presets": presets,
         "language_choices": LANGUAGE_CHOICES,
         "pending_files": pending_files,
+        "priority_tree": worker.build_priority_tree(),
         "failed_reports": failed_reports,
-        "batch_results": json.loads((worker.config_mgr.config_file.parent / "results.json").read_text(encoding="utf-8")) if (worker.config_mgr.config_file.parent / "results.json").exists() else [],
+        "batch_results": json.loads(results_file.read_text(encoding="utf-8")) if results_file.exists() else [],
         "eligible_failed_count": eligible_failed_count,
         "reclaimable_gb": f"{reclaimable_gb:.2f}",
-        "leftover_folders": worker.list_leftover_nonvideo_folders(),
+        "leftover_folders": worker.list_leftover_nonvideo_folders() if not is_lib else [],
         "hw_accel_available": Path("/dev/dri/renderD128").exists(),
         "auth_enabled": auth_mgr.is_enabled(),
         "auth_user": auth_mgr.current_username(),
+        "is_library_mode": is_lib,
+        "active_source_path": str(src_root),
     }
 
+@app.get("/api/status")
+def api_status():
+    # [NOTE] Standardized JSON telemetry endpoint for AID Hub status badges and health checks.
+    st = worker.runner.status
+    return JSONResponse({
+        "app": "ave",
+        "version": app.version,
+        "state": st.state.value,
+        "active_preset_id": st.active_preset_id,
+        "current_file": st.current_file,
+        "progress_percent": st.progress_percent,
+        "pending_count": st.pending_count,
+        "completed_count": st.completed_count,
+        "failed_count": st.failed_count,
+        "quiet_mode": st.quiet_mode,
+        "system_throttled": st.system_throttled,
+    })
 
-@app.post("/api/results/clear")
-def clear_results() -> RedirectResponse:
-    rf = worker.config_mgr.config_file.parent / "results.json"
-    if rf.exists(): rf.unlink()
+
+@app.post("/api/quiet")
+def api_quiet(enabled: bool = Form(...)):
+    # [NOTE] Allows AID Hub or AVE UI to toggle low-CPU/IO Quiet Mode during calls or movie nights.
+    cfg = worker.config_mgr.load()
+    cfg.quiet_mode = enabled
+    worker.config_mgr.save(cfg)
+    worker.runner.status.quiet_mode = enabled
+    worker.runner.status.banner_message = "Quiet Mode enabled (CPU/IO yielded)." if enabled else "Quiet Mode disabled (normal speed)."
+    worker.runner._save_status()
+    return JSONResponse({"ok": True, "quiet_mode": enabled})
+
+
+@app.get("/api/browse")
+def api_browse(path: str = "/"):
+    # [NOTE] Safe read-only directory browser for Option B External Folder Picker (#3).
+    allowed_roots = [Path("/data"), Path("/mnt"), Path("/media")]
+    target = Path(path).resolve() if path else Path("/data")
+    if not any(target == r or r in target.parents for r in allowed_roots):
+        target = Path("/data")
+    if not target.is_dir():
+        target = Path("/data")
+    parent = str(target.parent) if target != Path("/") and any(target.parent == r or r in target.parent.parents for r in allowed_roots) else ""
+    dirs = []
+    try:
+        for entry in sorted(target.iterdir(), key=lambda p: p.name.lower()):
+            if entry.is_dir() and not entry.name.startswith(".") and entry.name not in {"_originals", "_failed"}:
+                dirs.append({"name": entry.name, "path": str(entry)})
+    except PermissionError:
+        pass
+    return JSONResponse({"current": str(target), "parent": parent, "dirs": dirs})
+
+
+@app.post("/api/storage")
+def api_storage(
+    source_mode: str = Form("watch"),
+    library_source_dir: str = Form(""),
+    library_delete_original: bool = Form(False),
+) -> RedirectResponse:
+    # [NOTE] Switches between Option A (Standard /watch) and Option B (External Library Folder) (#3).
+    cfg = worker.config_mgr.load()
+    if source_mode == "library" and library_source_dir.strip() and Path(library_source_dir.strip()).is_dir():
+        cfg.source_mode = "library"
+        cfg.library_source_dir = library_source_dir.strip()
+        cfg.library_delete_original = library_delete_original
+        worker.runner.status.banner_message = f"Switched to Option B External Folder: {cfg.library_source_dir}"
+    else:
+        cfg.source_mode = "watch"
+        cfg.library_delete_original = False
+        worker.runner.status.banner_message = "Switched to Option A Standard /watch folder mode."
+    worker.config_mgr.save(cfg)
+    worker.runner._save_status()
     return RedirectResponse(url="/", status_code=303)
 
-@app.on_event("startup")
-def on_startup() -> None:
-    worker.start_background_loop()
+@app.post("/api/priority/set")
+def api_priority_set(item_key: str = Form(...), priority: int = Form(100)) -> RedirectResponse:
+    # [NOTE] Assigns a numbered priority (1-99) to a folder or individual file (#1).
+    cfg = worker.config_mgr.load()
+    clean_prio = max(1, min(999, int(priority)))
+    if clean_prio >= 100:
+        cfg.priority_map.pop(item_key, None)
+    else:
+        cfg.priority_map[item_key] = clean_prio
+    worker.config_mgr.save(cfg)
+    worker.runner.status.banner_message = f"Updated queue priority for '{item_key}' to #{clean_prio}."
+    worker.runner._save_status()
+    return RedirectResponse(url="/", status_code=303)
+
+
+@app.post("/api/priority/reset")
+def api_priority_reset() -> RedirectResponse:
+    # [NOTE] Clears all custom priority overrides back to default alphabetical order.
+    cfg = worker.config_mgr.load()
+    cfg.priority_map.clear()
+    worker.config_mgr.save(cfg)
+    worker.runner.status.banner_message = "Reset all queue priorities to default alphabetical order."
+    worker.runner._save_status()
+    return RedirectResponse(url="/", status_code=303)
+
+
+@app.post("/api/presets/select")
+def api_select_batch_preset(preset_id: str = Form(...)) -> RedirectResponse:
+    # [NOTE] Selects a preset for the active/next batch WITHOUT overwriting the saved default (#2).
+    preset = worker.preset_mgr.get_preset(preset_id)
+    worker.runner.status.active_preset_id = preset.id
+    worker.runner.status.banner_message = f"Selected '{preset.name}' for this batch (default unchanged)."
+    worker.runner._save_status()
+    return RedirectResponse(url="/", status_code=303)
+
+
+@app.post("/api/presets/default")
+def api_set_default_preset(preset_id: str = Form(...)) -> RedirectResponse:
+    worker.config_mgr.set_default_preset(preset_id)
+    worker.runner.status.active_preset_id = preset_id
+    worker.runner.status.banner_message = "Updated default preset."
+    worker.runner._save_status()
+    return RedirectResponse(url="/", status_code=303)
 
 
 @app.get("/login", response_class=HTMLResponse)
@@ -185,7 +313,6 @@ def login_submit(request: Request, username: str = Form(""), password: str = For
 def logout_submit(request: Request):
     request.session.clear()
     return RedirectResponse(url="/login", status_code=303)
-
 
 @app.post("/api/auth/update")
 def api_auth_update(request: Request, current_pw: str = Form(""), new_user: str = Form("ave"), new_pw: str = Form("")):
@@ -219,11 +346,11 @@ def api_stop(mode: str = Form(default="graceful")) -> RedirectResponse:
     return RedirectResponse(url="/", status_code=303)
 
 
-@app.post("/api/presets/default")
-def api_set_default_preset(preset_id: str = Form(...)) -> RedirectResponse:
-    worker.config_mgr.set_default_preset(preset_id)
-    worker.runner.status.active_preset_id = preset_id
-    worker.runner._save_status()
+@app.post("/api/results/clear")
+def clear_results() -> RedirectResponse:
+    rf = CONFIG_DIR / "results.json"
+    if rf.exists():
+        rf.unlink()
     return RedirectResponse(url="/", status_code=303)
 
 
@@ -246,31 +373,21 @@ def api_create_preset(
 ) -> RedirectResponse:
     height_val = None if max_height == "original" else int(max_height)
     pt_val = int(passthrough_max_mb) if passthrough_max_mb.strip().isdigit() else None
-
     final_audio = ["all"] if "all" in audio_languages else (audio_languages or ["eng"])
     final_subs = ["all"] if "all" in subtitle_languages else (subtitle_languages or ["eng"])
-
     new_preset = Preset(
-        id="",
-        name=name.strip(),
-        container=container,  # type: ignore[arg-type]
-        max_height=height_val,
-        video_codec=video_codec,  # type: ignore[arg-type]
-        bit_depth=10 if bit_depth == 10 else 8,
-        crf=crf,
+        id="", name=name.strip(), container=container, max_height=height_val,  # type: ignore[arg-type]
+        video_codec=video_codec, bit_depth=10 if bit_depth == 10 else 8, crf=crf,  # type: ignore[arg-type]
         speed_preset=speed_preset if speed_preset in {"slow", "medium", "fast"} else "fast",
-        audio_codec=audio_codec,  # type: ignore[arg-type]
-        audio_languages=final_audio,
-        subtitle_languages=final_subs,
-        passthrough_max_mb=pt_val,
-        error_cleanup_remux=error_cleanup_remux,
-        use_hw_accel=use_hw_accel,
+        audio_codec=audio_codec, audio_languages=final_audio, subtitle_languages=final_subs,  # type: ignore[arg-type]
+        passthrough_max_mb=pt_val, error_cleanup_remux=error_cleanup_remux, use_hw_accel=use_hw_accel,
     )
     saved = worker.preset_mgr.save_custom_preset(new_preset)
     if make_default:
         worker.config_mgr.set_default_preset(saved.id)
+    worker.runner.status.active_preset_id = saved.id
+    worker.runner._save_status()
     return RedirectResponse(url="/", status_code=303)
-
 
 @app.post("/api/presets/delete")
 def api_delete_preset(preset_id: str = Form(...)) -> RedirectResponse:
@@ -278,14 +395,16 @@ def api_delete_preset(preset_id: str = Form(...)) -> RedirectResponse:
     cfg = worker.config_mgr.load()
     if cfg.default_preset_id == preset_id:
         worker.config_mgr.set_default_preset("builtin_hevc_balanced")
+    if worker.runner.status.active_preset_id == preset_id:
+        worker.runner.status.active_preset_id = cfg.default_preset_id
+        worker.runner._save_status()
     return RedirectResponse(url="/", status_code=303)
 
 
 @app.get("/api/presets/export")
 def api_export_presets() -> Response:
-    raw = worker.preset_mgr.export_json()
     return Response(
-        content=raw,
+        content=worker.preset_mgr.export_json(),
         media_type="application/json",
         headers={"Content-Disposition": 'attachment; filename="ave-custom-presets.json"'},
     )
@@ -308,8 +427,7 @@ def api_clear_originals() -> RedirectResponse:
         worker.runner.status.banner_message = "Cannot clear originals while a batch is running."
         return RedirectResponse(url="/", status_code=303)
     count, reclaimed = worker.clear_originals()
-    gb = reclaimed / (1024**3)
-    worker.runner.status.banner_message = f"Cleared {count} original file(s) ({gb:.2f} GB reclaimed)."
+    worker.runner.status.banner_message = f"Cleared {count} original file(s) ({reclaimed / (1024**3):.2f} GB reclaimed)."
     return RedirectResponse(url="/", status_code=303)
 
 
@@ -317,28 +435,30 @@ def api_clear_originals() -> RedirectResponse:
 def api_check_updates():
     local_sha = BUILD_INFO_FILE.read_text(encoding="utf-8").strip() if BUILD_INFO_FILE.is_file() else ""
     try:
-        req = urllib.request.Request("/".join(["https:/", "api.github.com", "repos", "deadlinkuser", "ave", "commits", "main"]), headers={"Accept": "application/vnd.github+json", "User-Agent": "AVE-UpdateCheck"})
+        req = urllib.request.Request(
+            "https://api.github.com/repos/deadlinkuser/ave/commits/main",
+            headers={"Accept": "application/vnd.github+json", "User-Agent": "AVE-UpdateCheck"},
+        )
         with urllib.request.urlopen(req, timeout=8) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         remote_sha = str(data.get("sha", ""))[:7]
-        lines = str((data.get("commit") or {}).get("message", "")).splitlines(); msg = (lines[0] if lines else "")[:65]
-        can_1click = (BASE_DIR / "config" / ".systemd_upgrade_ready").is_file()
+        lines = str((data.get("commit") or {}).get("message", "")).splitlines()
+        msg = (lines[0] if lines else "")[:65]
+        can_1click = (CONFIG_DIR / ".systemd_upgrade_ready").is_file()
         if not local_sha or local_sha == "unknown":
-            return JSONResponse({"ok": True, "update_available": True, "can_1click": can_1click, "message": f"Latest GitHub commit: {remote_sha} ({msg})."})
+            return JSONResponse({"ok": True, "update_available": True, "can_1click": can_1click, "message": f"Latest commit: {remote_sha} ({msg})."})
         if local_sha.startswith(remote_sha) or remote_sha.startswith(local_sha):
             return JSONResponse({"ok": True, "update_available": False, "can_1click": can_1click, "message": f"You are up to date ({local_sha})."})
         return JSONResponse({"ok": True, "update_available": True, "can_1click": can_1click, "message": f"Update available: {local_sha} -> {remote_sha} ({msg})."})
     except Exception as exc:
         return JSONResponse({"ok": False, "message": f"Check failed: {exc}"})
 
-
 @app.post("/api/upgrade")
 def api_trigger_upgrade():
     if worker.runner.status.state.value not in {"idle", "stopped"}:
-        return JSONResponse({"ok": False, "message": "Please pause or stop the active encode queue before upgrading."}, status_code=409)
-    flag = BASE_DIR / "config" / ".upgrade_requested"
-    flag.write_text("upgrade\n", encoding="utf-8")
-    worker.runner.status.banner_message = "Upgrade started — AVE is backing up config, pulling the latest image, and restarting (~15s)..."
+        return JSONResponse({"ok": False, "message": "Please pause or stop the queue before upgrading."}, status_code=409)
+    (CONFIG_DIR / ".upgrade_requested").write_text("upgrade\n", encoding="utf-8")
+    worker.runner.status.banner_message = "Upgrade started — AVE is backing up config and restarting (~15s)..."
     worker.runner._save_status()
     return JSONResponse({"ok": True, "message": "Upgrade triggered! AVE will restart automatically in ~15 seconds."})
 
@@ -347,19 +467,18 @@ def api_trigger_upgrade():
 def api_retry_failed() -> RedirectResponse:
     requeued, skipped = worker.retry_eligible_failed(max_prior_retries=1)
     if requeued > 0:
-        worker.runner.status.banner_message = f"Re-queued {requeued} transient failure(s) into exact watch/ subfolders ({skipped} hard-dead excluded)."
+        worker.runner.status.banner_message = f"Re-queued {requeued} transient failure(s) ({skipped} hard-dead excluded)."
         worker.trigger_start()
     else:
         worker.runner.status.banner_message = f"No eligible transient failures to retry ({skipped} hard-dead excluded)."
         worker.runner._save_status()
     return RedirectResponse(url="/", status_code=303)
 
+
 @app.post("/api/sidecars/clean")
 def api_clean_sidecars() -> RedirectResponse:
     moved, removed = worker.process_leftover_sidecars(mode="keep_media_dump_clutter")
-    worker.runner.status.banner_message = (
-        f"Cleaned {removed} finished folder(s) from watch/ ({moved} image/txt/audio file(s) moved to output/)."
-    )
+    worker.runner.status.banner_message = f"Cleaned {removed} finished folder(s) ({moved} media/txt file(s) moved)."
     worker.runner._save_status()
     return RedirectResponse(url="/", status_code=303)
 
@@ -408,3 +527,4 @@ def find_available_port(preferred: int = 8488) -> int:
                 return port
         port += 1
     return preferred
+
