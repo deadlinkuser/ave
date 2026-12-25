@@ -475,7 +475,12 @@ def api_check_updates():
 @app.post("/api/upgrade")
 def api_trigger_upgrade():
     if worker.runner.status.state.value not in {"idle", "stopped"}:
-        return JSONResponse({"ok": False, "message": "Please pause or stop the queue before upgrading."}, status_code=409)
+        (CONFIG_DIR / ".pending_upgrade").write_text("pending\n", encoding="utf-8")
+        worker.request_stop(hard=False)
+        worker.runner.status.banner_message = "Soft stop triggered — AVE will automatically upgrade as soon as the current video finishes."
+        worker.runner._save_status()
+        return JSONResponse({"ok": True, "deferred": True, "message": "Soft stop triggered — AVE will automatically upgrade right after the current file finishes!"})
+    (CONFIG_DIR / ".pending_upgrade").unlink(missing_ok=True)
     (CONFIG_DIR / ".upgrade_requested").write_text("upgrade\n", encoding="utf-8")
     worker.runner.status.banner_message = "Upgrade started — AVE is backing up config and restarting (~15s)..."
     worker.runner._save_status()

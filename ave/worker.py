@@ -380,6 +380,11 @@ class BatchWorker:
                             self.runner._stop_requested = False
                             self.runner._hard_stop_requested = False
                             self.runner.status.state = EngineState.STOPPED
+                            pend_upg = self.config_dir / ".pending_upgrade"
+                            if pend_upg.is_file():
+                                pend_upg.unlink(missing_ok=True)
+                                (self.config_dir / ".upgrade_requested").write_text("upgrade\n", encoding="utf-8")
+                                self.runner.status.banner_message = "Current file finished — starting automatic upgrade and restart (~15s)..."
                             self.runner._save_status()
                     break
 
