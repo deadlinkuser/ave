@@ -66,10 +66,10 @@ When enabled under **Engine & Safety Settings**, AVE checks available Linux shar
 
 ## Companion Projects
 
-* **[AID — All Inclusive Dashboard](https://https://github.com/aid):** Central home server hub to launch, manage, back up, and update your apps.
-* **[easy-jellyfin-setup](https://https://github.com/easy-jellyfin-setup):** Rootless container installer and backup utility for Jellyfin Media Server.
-* **[ABR — Automatic Batch Renamer](https://https://github.com/abr):** Batch-rename Jellyfin and Plex media libraries with reusable saved rules and live previews.
-* **[AVF — Automatic Video Finder](https://https://github.com/avf):** Read-only media scanner that finds oversized or legacy-codec folders and queues them into AVE.
+* **[AID — All Inclusive Dashboard](https://github.com/deadlinkuser/aid):** Central home server hub to launch, manage, back up, and update your apps.
+* **[easy-jellyfin-setup](https://github.com/deadlinkuser/easy-jellyfin-setup):** Rootless container installer and backup utility for Jellyfin Media Server.
+* **[ABR — Automatic Batch Renamer](https://github.com/deadlinkuser/abr):** Batch-rename Jellyfin and Plex media libraries with reusable saved rules and live previews.
+* **[AVF — Automatic Video Finder](https://github.com/deadlinkuser/avf):** Read-only media scanner that finds oversized or legacy-codec folders and queues them into AVE.
 
 ## Accessibility & Ease-of-Use
 
