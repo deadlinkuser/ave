@@ -553,7 +553,7 @@ async function openSuiteApp(ev, key) {
 
 <dialog id="storage-modal" style="max-width:600px; width:92%; background:var(--card); color:var(--fg); border:1px solid var(--border); border-radius:10px; padding:1.25rem;">
   <div style="display:flex; justify-content:space-between; align-items:center;"><h3 style="margin:0;">Storage &amp; External Library (Option B)</h3><button type="button" onclick="document.getElementById('storage-modal').close()">✕</button></div>
-  <p class="muted" style="font-size:0.9rem;"><strong>ZFS Tip:</strong> Disable auto-snapshots on scratch datasets or use Smart RAM Scratch (see <code>docs/storage-and-zfs.md</code>).</p>
+  <p class="muted" style="font-size:0.9rem;"><strong>Mount First:</strong> External host folders (like <code>/tank/...</code>) must be mounted into the container first via <code>./ave-install.sh --mount &quot;/your/path&quot;</code> (appears at <code>/mnt/library</code>).<br><strong>ZFS Tip:</strong> Disable auto-snapshots on scratch datasets or use Smart RAM Scratch (see <code>docs/storage-and-zfs.md</code>).</p>
   <form method="post" action="/api/storage">
     <label class="check-guard"><input type="radio" name="source_mode" value="watch" {% if cfg.source_mode != 'library' %}checked{% endif %}><span><strong>Option A:</strong> Standard <code>/watch</code> Drop-Box</span></label>
     <label class="check-guard"><input type="radio" name="source_mode" value="library" {% if cfg.source_mode == 'library' %}checked{% endif %}><span><strong>Option B:</strong> External Library Folder</span></label>

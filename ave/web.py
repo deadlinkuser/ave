@@ -247,11 +247,21 @@ def api_storage(
 ) -> RedirectResponse:
     # [NOTE] Switches between Option A (Standard /watch) and Option B (External Library Folder) (#3).
     cfg = worker.config_mgr.load()
-    if source_mode == "library" and library_source_dir.strip() and Path(library_source_dir.strip()).is_dir():
-        cfg.source_mode = "library"
-        cfg.library_source_dir = library_source_dir.strip()
-        cfg.library_delete_original = library_delete_original
-        worker.runner.status.banner_message = f"Switched to Option B External Folder: {cfg.library_source_dir}"
+    raw_dir = library_source_dir.strip()
+    if source_mode == "library":
+        if raw_dir and Path(raw_dir).is_dir():
+            cfg.source_mode = "library"
+            cfg.library_source_dir = raw_dir
+            cfg.library_delete_original = library_delete_original
+            worker.runner.status.banner_message = f"Switched to Option B External Folder: {cfg.library_source_dir}"
+        else:
+            cfg.source_mode = "watch"
+            cfg.library_delete_original = False
+            worker.runner.status.banner_message = (
+                f"Folder '{raw_dir or '(blank)'}' is not visible inside AVE's container yet. "
+                f"Mount it first on your host with: ./ave-install.sh --mount \"{raw_dir or '/your/zfs/path'}\" "
+                f"then click Browse and select /mnt/library."
+            )
     else:
         cfg.source_mode = "watch"
         cfg.library_delete_original = False

@@ -3,6 +3,17 @@
 # Users do NOT need to clone the Git repository—this script pulls the pre-built image directly.
 
 set -euo pipefail
+if [[ "${1:-}" == "--mount" ]]; then
+  MNT_SRC="${2:?Usage: ./ave-install.sh --mount /path/to/media}"
+  [[ -d "$MNT_SRC" ]] || { echo "[ERROR] Host directory does not exist: $MNT_SRC"; exit 1; }
+  QUAD="$HOME/.config/containers/systemd/ave.container"
+  [[ -f "$QUAD" ]] || { echo "[ERROR] Quadlet not found at $QUAD (run install first)."; exit 1; }
+  sed -i '/^Volume=.*:\/mnt\/library/d' "$QUAD"
+  sed -i "/^\[Container\]/a Volume=${MNT_SRC}:/mnt/library:Z" "$QUAD"
+  systemctl --user daemon-reload && systemctl --user restart ave.service
+  echo "[OK] Mounted '$MNT_SRC' -> /mnt/library inside AVE and restarted ave.service."
+  exit 0
+fi
 
 ACTION="${1:---install}"
 IMAGE_REF="${AVE_IMAGE:-ghcr.io/deadlinkuser/ave:latest}"
