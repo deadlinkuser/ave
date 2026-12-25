@@ -20,7 +20,7 @@ if [[ "${1:-}" == "--mount" ]]; then
   [[ -f "$QUAD" ]] || { echo "[ERROR] Quadlet not found at $QUAD (run install first)."; exit 1; }
   sed -i '/^Volume=.*:\/mnt\/library/d' "$QUAD"
   sed -i "/^\[Container\]/a Volume=${MNT_SRC}:/mnt/library:Z" "$QUAD"
-  systemctl --user daemon-reload && systemctl --user restart ave.service
+  systemctl --user daemon-reload && systemctl --user daemon-reload && systemctl --user restart ave.service
   echo "[OK] Mounted '$MNT_SRC' -> /mnt/library inside AVE and restarted ave.service."
   exit 0
 fi
@@ -161,7 +161,7 @@ ExecStart=/usr/bin/env bash -c 'rm -f "$DATA_DIR/config/.upgrade_requested" && "
 USVC
             systemctl --user daemon-reload
             systemctl --user enable --now ave-upgrade.path
-            systemctl --user restart ave.service
+            systemctl --user daemon-reload && systemctl --user restart ave.service
             echo "[AVE] Upgraded and restarted systemd Quadlet service (ave.service)."
         else
             echo "[AVE] Image updated. Re-run ./ave-install.sh to recreate the container with your preferred options."
@@ -268,7 +268,7 @@ USVC
             } > "$QUADLET_FILE"
 
             systemctl --user daemon-reload
-            systemctl --user restart ave.service
+            systemctl --user daemon-reload && systemctl --user restart ave.service
             if [[ "${AUTO_BOOT,,}" != "n" && "${AUTO_BOOT,,}" != "no" ]]; then
                 loginctl enable-linger "$USER" 2>/dev/null || true
                 echo "[AVE] Enabled and started ave.service (auto-starts on boot)."
