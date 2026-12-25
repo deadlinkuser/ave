@@ -267,7 +267,6 @@ USVC
                 fi
             } > "$QUADLET_FILE"
 
-            systemctl --user daemon-reload
             systemctl --user daemon-reload && systemctl --user restart ave.service
             if [[ "${AUTO_BOOT,,}" != "n" && "${AUTO_BOOT,,}" != "no" ]]; then
                 loginctl enable-linger "$USER" 2>/dev/null || true
@@ -278,7 +277,7 @@ USVC
         else
             RUN_ARGS=(-d --name ave --restart unless-stopped -p "$BIND_IP:$WEB_PORT:8488" -v "$DATA_DIR:/data" --shm-size="$SHM_GB")
             [[ -n "$WEB_PASS" ]] && RUN_ARGS+=(-e "AVE_WEB_USER=$WEB_USER" -e "AVE_WEB_PASSWORD=$WEB_PASS")
-            [[ "$GPU_ENABLED" == "true" ]] && RUN_ARGS+=(--device /dev/dri:/dev/dri)
+            [[ "$GPU_ENABLED" == "true" ]] && RUN_ARGS+=(--device /dev/dri:/dev/dri --group-add keep-groups)
             "$RUNTIME" run "${RUN_ARGS[@]}" "$IMAGE_REF" >/dev/null
         fi
 
