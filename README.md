@@ -66,10 +66,10 @@ When enabled under **Engine & Safety Settings**, AVE checks available Linux shar
 
 ## Companion Projects
 
-* **[AID — All Inclusive Dashboard](https://https://github.comdeadlinkuser/aid):** Central home server hub to launch, manage, back up, and update your apps.
-* **[easy-jellyfin-setup](https://https://github.comdeadlinkuser/easy-jellyfin-setup):** Rootless container installer and backup utility for Jellyfin Media Server.
-* **[ABR — Automatic Batch Renamer](https://https://github.comdeadlinkuser/abr):** Batch-rename Jellyfin and Plex media libraries with reusable saved rules and live previews.
-* **[AVF — Automatic Video Finder](https://https://github.comdeadlinkuser/avf):** Read-only media scanner that finds oversized or legacy-codec folders and queues them into AVE.
+* **[AID — All Inclusive Dashboard](https://https://github.com/aid):** Central home server hub to launch, manage, back up, and update your apps.
+* **[easy-jellyfin-setup](https://https://github.com/easy-jellyfin-setup):** Rootless container installer and backup utility for Jellyfin Media Server.
+* **[ABR — Automatic Batch Renamer](https://https://github.com/abr):** Batch-rename Jellyfin and Plex media libraries with reusable saved rules and live previews.
+* **[AVF — Automatic Video Finder](https://https://github.com/avf):** Read-only media scanner that finds oversized or legacy-codec folders and queues them into AVE.
 
 ## Accessibility & Ease-of-Use
 
@@ -78,5 +78,11 @@ When enabled under **Engine & Safety Settings**, AVE checks available Linux shar
 
 ## Feedback & Support
 
-* **GitHub Issues:** [https://https://github.comdeadlinkuser/ave/issues](https://https://github.comdeadlinkuser/ave/issues)
+* **GitHub Issues:** [https://https://github.com/ave/issues](https://https://github.com/ave/issues)
 * **No GitHub Account?** Email **`deadlinkuser [at] proton [dot] me`** (or click **Email Feedback** inside the Web UI).
+
+---
+
+## Credits & Contributors
+* **Vi** — Systems & Suite Integration (cross-app workflow integration, repository coordination, and release testing)
+* **adman99** — Lead UX Testing & Feature Design (contributed the automatic soft-stop-before-upgrade workflow and external storage testing)
