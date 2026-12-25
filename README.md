@@ -78,7 +78,7 @@ When enabled under **Engine & Safety Settings**, AVE checks available Linux shar
 
 ## Feedback & Support
 
-* **GitHub Issues:** [https://https://github.com/ave/issues](https://https://github.com/ave/issues)
+* **GitHub Issues:** [https://github.com/deadlinkuser/ave/issues)
 * **No GitHub Account?** Email **`deadlinkuser [at] proton [dot] me`** (or click **Email Feedback** inside the Web UI).
 
 ---

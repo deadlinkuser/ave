@@ -3,6 +3,16 @@
 # Users do NOT need to clone the Git repository—this script pulls the pre-built image directly.
 
 set -euo pipefail
+# [NOTE] Keep ~/ave-install.sh synced with latest main during --upgrade
+if [[ "${1:-}" == "--upgrade" && -z "${AVE_SELF_SYNCED:-}" ]]; then
+  RAW_URL="https://raw.githubusercontent.com/deadlinkuser/ave/main/ave-install.sh"
+  if curl -fsSL "$RAW_URL" -o "$HOME/ave-install.sh.tmp" 2>/dev/null && grep -q "AVE" "$HOME/ave-install.sh.tmp"; then
+    mv "$HOME/ave-install.sh.tmp" "$HOME/ave-install.sh" && chmod +x "$HOME/ave-install.sh"
+    export AVE_SELF_SYNCED=1
+    exec "$HOME/ave-install.sh" "$@"
+  fi
+  rm -f "$HOME/ave-install.sh.tmp"
+fi
 if [[ "${1:-}" == "--mount" ]]; then
   MNT_SRC="${2:?Usage: ./ave-install.sh --mount /path/to/media}"
   [[ -d "$MNT_SRC" ]] || { echo "[ERROR] Host directory does not exist: $MNT_SRC"; exit 1; }
