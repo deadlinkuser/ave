@@ -7,6 +7,7 @@ import os
 import select
 import shutil
 import subprocess
+import threading
 import time
 from dataclasses import asdict
 from datetime import datetime
@@ -111,6 +112,16 @@ class EncodeRunner:
             return False
 
         assert self._active_proc.stdout is not None
+        def _drain_err(pipe):
+            try:
+                for ln in pipe:
+                    t = ln.strip()
+                    if t:
+                        stderr_tail.append(t)
+                        if len(stderr_tail) > 25: stderr_tail.pop(0)
+            except Exception: pass
+        if self._active_proc.stderr:
+            threading.Thread(target=_drain_err, args=(self._active_proc.stderr,), daemon=True).start()
         last_progress_mono = time.monotonic()
         last_out_time_us = -1
         last_cpu_ticks = -1
@@ -141,7 +152,7 @@ class EncodeRunner:
                         last_progress_mono = now
                     self._apply_progress_metric(key, val, plan.media.duration_sec)
 
-            if self._active_proc.poll() is None:
+            if self._active_proc.poll() is None and (self.status.frames_done > 0 or last_out_time_us > 0):
                 try:
                     stat_fields = Path(f"/proc/{self._active_proc.pid}/stat").read_text().rsplit(")", 1)[-1].split()
                     cur_ticks = int(stat_fields[11]) + int(stat_fields[12])
@@ -158,7 +169,7 @@ class EncodeRunner:
                 and plan.preset.video_codec in {"hevc", "h264"}
                 and self.status.frames_done == 0
             )
-            base_limit = 120.0 if cold_vaapi else 900.0
+            base_limit = 90.0 if (self.status.frames_done == 0 and last_out_time_us <= 0) else 900.0
             limit_sec = base_limit * (2.0 if self.status.system_throttled else 1.0)
             if now - last_progress_mono >= limit_sec and self._active_proc.poll() is None:
                 stalled_reason = f"FFmpeg frozen with zero progress for {int(limit_sec)}s"
@@ -176,10 +187,6 @@ class EncodeRunner:
                 self._save_status()
                 last_status_flush = now
         returncode = self._active_proc.wait()
-        if self._active_proc.stderr:
-            stderr_output = self._active_proc.stderr.read().strip()
-            if stderr_output:
-                stderr_tail = stderr_output.splitlines()[-25:]
         self._active_proc = None
 
         sigterm_exit = returncode in (-15, -2, 143, 130, 255) or any(
