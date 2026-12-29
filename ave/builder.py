@@ -184,7 +184,7 @@ class CommandBuilder:
             "-err_detect", "ignore_err",
             "-i", str(plan.media.source_path),
             "-map", "0:v" if plan.preset.strip_extras else "0",
-            *("-map", "0:a?", "-map", "0:s?", "-map", "-0:t", "-map", "-0:d") if plan.preset.strip_extras else (),
+            *(("-map", "0:a?", "-map", "0:s?", "-map", "-0:t", "-map", "-0:d") if plan.preset.strip_extras else ()),
             "-map_metadata", "-1" if plan.preset.strip_extras else "0",
             "-map_chapters", "0",
             "-c", "copy",
