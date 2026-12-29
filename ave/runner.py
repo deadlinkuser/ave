@@ -236,6 +236,14 @@ class EncodeRunner:
 
         self.finalize_job(plan, passed=True, library_mode=library_mode, library_delete_original=library_delete_original)
         return True
+    @staticmethod
+    def _system_diagnostics(preset_hw: bool) -> str:
+        import platform
+        cpu = next((ln.split(":",1)[1].strip() for ln in Path("/proc/cpuinfo").read_text(errors="ignore").splitlines() if "model name" in ln), "unknown") if Path("/proc/cpuinfo").is_file() else "unknown"
+        ram_gb = round(int(next((ln.split()[1] for ln in Path("/proc/meminfo").read_text(errors="ignore").splitlines() if ln.startswith("MemTotal:")), "0")) / 1048576, 1) if Path("/proc/meminfo").is_file() else 0.0
+        dri = Path("/dev/dri/renderD128").exists()
+        return f"Kernel: {platform.release()} | CPU: {cpu} ({os.cpu_count()}c) | RAM: {ram_gb} GB | VAAPI Device: {dri} | Preset HW Accel: {preset_hw}"
+
     def validate_output(self, plan: EncodePlan) -> tuple[bool, str]:
         part_path = plan.temp_part_path
         if not part_path.is_file():
@@ -291,7 +299,7 @@ class EncodeRunner:
                 f"Intended Output: {plan.output_path}\n"
                 f"Retry Count: {attempt_num}\n"
                 f"Preset: {plan.preset.name} ({plan.preset.id})\n"
-                f"Reason: {error_reason}\n\n--- Stream Inspection (ffprobe) ---\n{stream_dump}\n"
+                f"Reason: {error_reason}\n{self._system_diagnostics(plan.preset.use_hw_accel)}\n\n--- Stream Inspection (ffprobe) ---\n{stream_dump}\n"
             )
             report_path.write_text(report_text, encoding="utf-8")
             self.status.failed_count += 1
