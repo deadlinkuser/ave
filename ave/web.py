@@ -61,7 +61,7 @@ async def lifespan(app_instance: FastAPI):
     worker.request_stop(hard=True)
 
 
-app = FastAPI(title="AVE — Automatic Video Encoder", version="1.1.0-beta", lifespan=lifespan)
+app = FastAPI(title="AVE — Automatic Video Encoder", version="1.2.0", lifespan=lifespan)
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 app.add_middleware(
@@ -388,6 +388,7 @@ def api_create_preset(
     passthrough_max_mb: str = Form(""),
     error_cleanup_remux: bool = Form(False),
     use_hw_accel: bool = Form(False),
+    strip_extras: bool = Form(False),
     make_default: bool = Form(False),
 ) -> RedirectResponse:
     height_val = None if max_height == "original" else int(max_height)
@@ -399,7 +400,7 @@ def api_create_preset(
         video_codec=video_codec, bit_depth=10 if bit_depth == 10 else 8, crf=crf,  # type: ignore[arg-type]
         speed_preset=speed_preset if speed_preset in {"slow", "medium", "fast"} else "fast",
         audio_codec=audio_codec, audio_languages=final_audio, subtitle_languages=final_subs,  # type: ignore[arg-type]
-        passthrough_max_mb=pt_val, error_cleanup_remux=error_cleanup_remux, use_hw_accel=use_hw_accel,
+        passthrough_max_mb=pt_val, error_cleanup_remux=error_cleanup_remux, use_hw_accel=use_hw_accel, strip_extras=strip_extras,
     )
     saved = worker.preset_mgr.save_custom_preset(new_preset)
     if make_default:

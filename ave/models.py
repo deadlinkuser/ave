@@ -40,6 +40,7 @@ class Preset:
     passthrough_max_mb: Optional[int] = None
     error_cleanup_remux: bool = True
     use_hw_accel: bool = True                 # Default ON per v1.0 spec
+    strip_extras: bool = False                # Strip global metadata, attachments & data for Jellyfin/Plex
 
 
 @dataclass

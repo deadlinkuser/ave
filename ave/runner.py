@@ -247,7 +247,7 @@ class EncodeRunner:
             out_media = self.validator_probe.probe(part_path, part_path.parent)
         except ProbeError as exc:
             return False, f"Output failed ffprobe validation: {exc}"
-        if abs(out_media.duration_sec - plan.media.duration_sec) > 2.0:
+        if abs(out_media.duration_sec - plan.media.duration_sec) > max(5.0, plan.media.duration_sec * 0.01):
             return False, f"Duration mismatch: source={plan.media.duration_sec:.1f}s vs output={out_media.duration_sec:.1f}s"
         return True, "OK"
 

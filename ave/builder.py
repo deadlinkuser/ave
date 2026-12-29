@@ -67,7 +67,7 @@ class CommandBuilder:
             "-thread_queue_size", "1024",
             "-i", str(plan.media.source_path),
             "-max_muxing_queue_size", "2048",
-            "-map_metadata", "0",
+            "-map_metadata", "-1" if preset.strip_extras else "0",
             "-map_chapters", "0",
         ])
 
@@ -183,8 +183,9 @@ class CommandBuilder:
             "-nostats",
             "-err_detect", "ignore_err",
             "-i", str(plan.media.source_path),
-            "-map", "0",
-            "-map_metadata", "0",
+            "-map", "0:v" if plan.preset.strip_extras else "0",
+            *("-map", "0:a?", "-map", "0:s?", "-map", "-0:t", "-map", "-0:d") if plan.preset.strip_extras else (),
+            "-map_metadata", "-1" if plan.preset.strip_extras else "0",
             "-map_chapters", "0",
             "-c", "copy",
             "-fflags", "+genpts",

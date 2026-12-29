@@ -490,6 +490,7 @@ async function openSuiteApp(ev, key) {
               Use Hardware Accel (VAAPI — Intel 8th-Gen+ rec.)
               {% if hw_accel_available %}<span class="badge state-running">GPU Ready</span>{% else %}<span class="badge">CPU Fallback</span>{% endif %}
             </label>
+            <label title="Strip global container metadata, embedded images, font attachments, and data tracks while keeping chapters and language tags for Jellyfin &amp; Plex"><input type="checkbox" name="strip_extras" value="true" style="width:auto;"> Jellyfin / Plex Clean Strip (Keep Video, Audio, Subs &amp; Chapters)</label>
             <label><input type="checkbox" name="make_default" value="true" style="width:auto;"> Make Default Preset</label>
           </div>
           <button type="submit" class="btn-primary">Save Custom Preset</button>
